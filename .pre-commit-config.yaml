@@ -1,0 +1,42 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: no-commit-to-branch
+        args: [--branch, main]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.5.5
+    hooks:
+      - id: ruff
+        args: [--fix]
+        files: ^apps/api/
+      - id: ruff-format
+        files: ^apps/api/
+
+  - repo: https://github.com/psf/black
+    rev: 24.8.0
+    hooks:
+      - id: black
+        files: ^apps/api/
+        language_version: python3.12
+
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy (strict)
+        entry: bash -c 'cd apps/api && uv run mypy --strict atelier/'
+        language: system
+        files: ^apps/api/atelier/
+        pass_filenames: false
+
+      - id: block-live-stripe-keys
+        name: block Stripe live keys
+        entry: bash -c 'grep -rE "sk_live_[a-zA-Z0-9]+" --include="*.py" --include="*.env" --include="*.toml" . && echo "ERROR: Live Stripe key detected!" && exit 1 || exit 0'
+        language: system
+        pass_filenames: false
