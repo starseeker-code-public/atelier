@@ -1,8 +1,8 @@
 """initial schema: tenants, users, catalog, orders, payments, audit
 
-Revision ID: 65397df0d0c1
+Revision ID: 3f53aaf0703f
 Revises: 
-Create Date: 2026-07-21 22:31:44.116598
+Create Date: 2026-07-21 23:23:37.275653
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = '65397df0d0c1'
+revision: str = '3f53aaf0703f'
 down_revision: Union[str, Sequence[str], None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -40,14 +40,13 @@ def upgrade() -> None:
     sa.Column('title', sa.String(length=200), nullable=False),
     sa.Column('slug', sa.String(length=200), nullable=False),
     sa.Column('description', sa.Text(), nullable=False),
-    sa.Column('status', sa.Enum('draft', 'published', 'archived', name='productstatus', native_enum=False, length=20), nullable=False),
+    sa.Column('status', sa.Enum('draft', 'published', 'archived', name='productstatus', native_enum=False, create_constraint=True, length=20), nullable=False),
     sa.Column('primary_image_url', sa.String(length=500), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.ForeignKeyConstraint(['tenant_id'], ['tenants.id'], name=op.f('fk_products_tenant_id_tenants')),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_products'))
     )
-    op.create_index(op.f('ix_products_tenant_id'), 'products', ['tenant_id'], unique=False)
     op.create_index('ix_products_tenant_slug', 'products', ['tenant_id', 'slug'], unique=True)
     op.create_table('stripe_accounts',
     sa.Column('id', sa.UUID(), nullable=False),
@@ -69,15 +68,14 @@ def upgrade() -> None:
     sa.Column('tenant_id', sa.UUID(), nullable=False),
     sa.Column('email', sa.String(length=255), nullable=False),
     sa.Column('password_hash', sa.String(length=255), nullable=False),
-    sa.Column('role', sa.Enum('owner', 'customer', name='userrole', native_enum=False, length=20), nullable=False),
+    sa.Column('role', sa.Enum('owner', 'customer', name='userrole', native_enum=False, create_constraint=True, length=20), nullable=False),
     sa.Column('email_verified_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.ForeignKeyConstraint(['tenant_id'], ['tenants.id'], name=op.f('fk_users_tenant_id_tenants')),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_users'))
     )
-    op.create_index('ix_users_tenant_email', 'users', ['tenant_id', 'email'], unique=True)
-    op.create_index(op.f('ix_users_tenant_id'), 'users', ['tenant_id'], unique=False)
+    op.create_index('ix_users_tenant_email', 'users', ['tenant_id', sa.literal_column('lower(email)')], unique=True)
     op.create_table('audit_logs',
     sa.Column('id', sa.UUID(), nullable=False),
     sa.Column('tenant_id', sa.UUID(), nullable=False),
@@ -102,7 +100,7 @@ def upgrade() -> None:
     sa.Column('id', sa.UUID(), nullable=False),
     sa.Column('tenant_id', sa.UUID(), nullable=False),
     sa.Column('customer_user_id', sa.UUID(), nullable=False),
-    sa.Column('state', sa.Enum('pending', 'paying', 'paid', 'fulfilling', 'shipped', 'refunded', 'cancelled', name='orderstate', native_enum=False, length=20), nullable=False),
+    sa.Column('state', sa.Enum('pending', 'paying', 'paid', 'fulfilling', 'shipped', 'refunded', 'cancelled', name='orderstate', native_enum=False, create_constraint=True, length=20), nullable=False),
     sa.Column('currency', sa.String(length=3), nullable=False),
     sa.Column('subtotal_minor', sa.BigInteger(), nullable=False),
     sa.Column('total_minor', sa.BigInteger(), nullable=False),
@@ -136,7 +134,6 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id', name=op.f('pk_variants'))
     )
     op.create_index(op.f('ix_variants_product_id'), 'variants', ['product_id'], unique=False)
-    op.create_index(op.f('ix_variants_tenant_id'), 'variants', ['tenant_id'], unique=False)
     op.create_index('ix_variants_tenant_sku', 'variants', ['tenant_id', 'sku'], unique=True)
     op.create_table('inventory',
     sa.Column('variant_id', sa.UUID(), nullable=False),
@@ -174,8 +171,8 @@ def upgrade() -> None:
     sa.Column('id', sa.UUID(), nullable=False),
     sa.Column('tenant_id', sa.UUID(), nullable=False),
     sa.Column('order_id', sa.UUID(), nullable=False),
-    sa.Column('kind', sa.Enum('charge', 'refund', name='paymentkind', native_enum=False, length=20), nullable=False),
-    sa.Column('status', sa.Enum('pending', 'succeeded', 'failed', name='paymentstatus', native_enum=False, length=20), nullable=False),
+    sa.Column('kind', sa.Enum('charge', 'refund', name='paymentkind', native_enum=False, create_constraint=True, length=20), nullable=False),
+    sa.Column('status', sa.Enum('pending', 'succeeded', 'failed', name='paymentstatus', native_enum=False, create_constraint=True, length=20), nullable=False),
     sa.Column('amount_minor', sa.BigInteger(), nullable=False),
     sa.Column('currency', sa.String(length=3), nullable=False),
     sa.Column('application_fee_minor', sa.BigInteger(), nullable=False),
@@ -229,7 +226,6 @@ def downgrade() -> None:
     op.drop_index(op.f('ix_inventory_tenant_id'), table_name='inventory')
     op.drop_table('inventory')
     op.drop_index('ix_variants_tenant_sku', table_name='variants')
-    op.drop_index(op.f('ix_variants_tenant_id'), table_name='variants')
     op.drop_index(op.f('ix_variants_product_id'), table_name='variants')
     op.drop_table('variants')
     op.drop_index(op.f('ix_orders_tenant_id'), table_name='orders')
@@ -241,13 +237,11 @@ def downgrade() -> None:
     op.drop_index('ix_audit_logs_tenant_created', table_name='audit_logs')
     op.drop_index('ix_audit_logs_action', table_name='audit_logs')
     op.drop_table('audit_logs')
-    op.drop_index(op.f('ix_users_tenant_id'), table_name='users')
     op.drop_index('ix_users_tenant_email', table_name='users')
     op.drop_table('users')
     op.drop_index(op.f('ix_stripe_accounts_tenant_id'), table_name='stripe_accounts')
     op.drop_table('stripe_accounts')
     op.drop_index('ix_products_tenant_slug', table_name='products')
-    op.drop_index(op.f('ix_products_tenant_id'), table_name='products')
     op.drop_table('products')
     op.drop_index(op.f('ix_tenants_slug'), table_name='tenants')
     op.drop_table('tenants')

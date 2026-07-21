@@ -14,7 +14,8 @@ class Product(TimestampMixin, Base):
     __tablename__ = "products"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    # no separate tenant_id index: ix_products_tenant_slug leads with tenant_id
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
     title: Mapped[str] = mapped_column(String(200))
     slug: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
@@ -34,7 +35,8 @@ class Variant(TimestampMixin, Base):
     __tablename__ = "variants"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    # no separate tenant_id index: ix_variants_tenant_sku leads with tenant_id
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenants.id"))
     product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"), index=True)
     sku: Mapped[str] = mapped_column(String(64))
     attributes: Mapped[dict[str, Any]] = mapped_column(default=dict)  # {"size": "M", ...}

@@ -6,34 +6,34 @@
 ## Order
 
 ```
-              ┌──────────────────────┐
-              │       pending        │   (cart converted to order, not paid)
-              └──────────┬───────────┘
-                         │  payment_intent_created
-                         ▼
-              ┌──────────────────────┐
-        ┌─────┤       paying         │   (intent in progress)
-        │     └─────┬──────────┬─────┘
-        │ succeeded │          │  failed (final) / customer cancelled
-        │           ▼          ▼
-        │   ┌───────────────┐  ┌──────────────────────┐
-        │   │     paid      │  │      cancelled       │  (terminal)
-        │   └───────┬───────┘  └──────────────────────┘
-        │           │  fulfillment_started
-        │ failed    ▼
-        │ (retry)   ┌───────────────┐
-        └──────────►│  fulfilling   │◄─── (back to pending allows a new intent)
-          pending   └───────┬───────┘
-                            │  shipped (label created + carrier accepted)
-                            ▼
-                    ┌───────────────┐
-                    │    shipped    │
-                    └───────┬───────┘
-                            │  refunded (full or partial)
-                            ▼
-                    ┌───────────────┐
-                    │    refunded   │  (terminal)
-                    └───────────────┘
+         ┌──────────────────────┐
+         │       pending        │◄──────────────┐  (cart converted to order, not paid)
+         └──────────┬───────────┘               │
+                    │  payment_intent_created   │ failed (retryable):
+                    ▼                           │ back to pending for a new intent
+         ┌──────────────────────┐               │
+         │       paying         ├───────────────┘
+         └─────┬──────────┬─────┘
+     succeeded │          │  failed (final) / customer cancelled / 24 h expiry
+               ▼          ▼
+       ┌───────────────┐  ┌──────────────────────┐
+       │     paid      │  │      cancelled       │  (terminal)
+       └───┬───────┬───┘  └──────────────────────┘
+           │       │  fulfillment_started
+  refunded │       ▼
+           │  ┌───────────────┐
+           │  │  fulfilling   ├────────────┐
+           │  └───────┬───────┘            │ refunded
+           │          │  shipped (label    │
+           │          │  + carrier accept) │
+           │          ▼                    │
+           │  ┌───────────────┐            │
+           │  │    shipped    ├────────────┤
+           │  └───────────────┘  refunded  │
+           │                               │
+           ▼  ┌───────────────┐            │
+           └─►│    refunded   │◄───────────┘  (terminal; means FULLY refunded)
+              └───────────────┘
 ```
 
 ### Allowed transitions

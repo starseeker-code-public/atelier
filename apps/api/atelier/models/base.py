@@ -17,6 +17,7 @@ from sqlalchemy import DateTime, MetaData, func
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
+from sqlalchemy.ext.mutable import MutableDict
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 NAMING_CONVENTION = {
@@ -33,22 +34,29 @@ class Base(DeclarativeBase):
     type_annotation_map = {
         UUID: PgUUID(as_uuid=True),
         datetime: DateTime(timezone=True),
-        dict[str, Any]: JSONB,
+        # MutableDict so in-place mutations (t.branding["k"] = v) mark the row dirty
+        dict[str, Any]: MutableDict.as_mutable(JSONB()),
     }
 
 
 def str_enum(enum_cls: type[StrEnum], length: int = 20) -> SAEnum:
-    """A StrEnum stored as VARCHAR (no native PG enum — cheap to evolve)."""
+    """A StrEnum stored as VARCHAR + CHECK (no native PG enum — cheap to evolve).
+
+    The CHECK rejects raw-SQL writes of invalid values that would otherwise
+    only blow up at ORM read time.
+    """
     return SAEnum(
         enum_cls,
         native_enum=False,
+        create_constraint=True,
         length=length,
         values_callable=lambda e: [m.value for m in e],
     )
 
 
 class TimestampMixin:
-    """created_at/updated_at maintained by the database, not the application."""
+    """created_at set by the database; updated_at refreshed by SQLAlchemy on
+    ORM updates only (client-side ``onupdate`` — raw SQL bypasses it)."""
 
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())

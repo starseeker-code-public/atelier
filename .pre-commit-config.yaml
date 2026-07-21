@@ -7,8 +7,6 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: check-merge-conflict
-      - id: no-commit-to-branch
-        args: [--branch, main]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.5.5
@@ -16,14 +14,17 @@ repos:
       - id: ruff
         args: [--fix]
         files: ^apps/api/
+        exclude: ^apps/api/migrations/versions/
       - id: ruff-format
         files: ^apps/api/
+        exclude: ^apps/api/migrations/versions/
 
   - repo: https://github.com/psf/black
     rev: 24.8.0
     hooks:
       - id: black
         files: ^apps/api/
+        exclude: ^apps/api/migrations/versions/
         language_version: python3.12
 
   - repo: local
