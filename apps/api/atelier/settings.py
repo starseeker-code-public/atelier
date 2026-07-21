@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     # RabbitMQ
-    rabbitmq_url: str = "amqp://atelier:atelier@localhost:5672//"
+    rabbitmq_url: str = "amqp://atelier:atelier@localhost:5673//"  # dev compose maps 5673
 
     # Auth
     secret_key: str = "change-me-in-production"
