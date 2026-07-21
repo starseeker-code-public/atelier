@@ -1,0 +1,23 @@
+from fastapi import FastAPI
+from sqlalchemy import text
+
+from .db import engine
+from .tenants.middleware import tenant_middleware
+from .tenants.router import router as tenants_router
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="Atelier API", version="0.1.0")
+    app.middleware("http")(tenant_middleware)
+    app.include_router(tenants_router)
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, str]:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+        return {"status": "ok"}
+
+    return app
+
+
+app = create_app()

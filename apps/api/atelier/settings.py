@@ -4,8 +4,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    # Database
-    database_url: str = "postgresql+asyncpg://atelier:atelier@localhost:5432/atelier"
+    # Database — two roles (see docs/multi-tenancy.md):
+    # app role is subject to RLS; admin role owns tables (migrations, platform ops).
+    database_url: str = "postgresql+asyncpg://atelier_app:atelier_app@localhost:5432/atelier"
+    database_admin_url: str = "postgresql+asyncpg://atelier:atelier@localhost:5432/atelier"
 
     # Redis
     redis_url: str = "redis://localhost:6379/0"
