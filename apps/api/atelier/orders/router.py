@@ -148,6 +148,14 @@ async def checkout(
     return out
 
 
+@router.get("/orders")
+async def list_my_orders(
+    tenant: CurrentTenant, customer: CurrentCustomer, session: SessionDep
+) -> list[OrderOut]:
+    orders = await service.list_customer_orders(session, customer=customer)
+    return [order_out(o) for o in orders]
+
+
 @router.get("/orders/{order_id}")
 async def read_order(
     order_id: UUID,
@@ -156,6 +164,24 @@ async def read_order(
     session: SessionDep,
 ) -> OrderOut:
     order = await service.get_order(session, customer=customer, order_id=order_id)
+    return order_out(order)
+
+
+@router.get("/dashboard/orders")
+async def list_tenant_orders(
+    owner: CurrentOwner,
+    session: OwnerSessionDep,
+    state: str | None = None,
+) -> list[OrderOut]:
+    orders = await service.list_tenant_orders(session, state=state)
+    return [order_out(o) for o in orders]
+
+
+@router.get("/dashboard/orders/{order_id}")
+async def read_tenant_order(
+    order_id: UUID, owner: CurrentOwner, session: OwnerSessionDep
+) -> OrderOut:
+    order = await service._load_tenant_order(session, order_id)
     return order_out(order)
 
 

@@ -249,6 +249,36 @@ async def get_order(session: AsyncSession, *, customer: User, order_id: UUID) ->
     return await _load_owned_order(session, order_id=order_id, customer=customer)
 
 
+async def list_customer_orders(session: AsyncSession, *, customer: User) -> list[Order]:
+    return list(
+        (
+            await session.scalars(
+                select(Order)
+                .where(Order.customer_user_id == customer.id)
+                .options(selectinload(Order.items))
+                .order_by(Order.created_at.desc())
+                .limit(100)
+            )
+        ).all()
+    )
+
+
+async def list_tenant_orders(session: AsyncSession, *, state: str | None = None) -> list[Order]:
+    """Dashboard list — RLS scopes to the owner's tenant."""
+    query = (
+        select(Order)
+        .options(selectinload(Order.items))
+        .order_by(Order.created_at.desc())
+        .limit(200)
+    )
+    if state:
+        try:
+            query = query.where(Order.state == OrderState(state))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="invalid_state") from exc
+    return list((await session.scalars(query)).all())
+
+
 # ── Owner action ──────────────────────────────────────────────────────────────
 
 

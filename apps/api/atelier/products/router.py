@@ -1,9 +1,9 @@
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from ..deps import CurrentTenant, SessionDep
@@ -35,13 +35,18 @@ class ProductDetailPublic(ProductPublic):
 
 @router.get("/storefront/products")
 async def list_published_products(
-    tenant: CurrentTenant, session: SessionDep
+    tenant: CurrentTenant,
+    session: SessionDep,
+    q: Annotated[str | None, Query(max_length=200)] = None,
 ) -> list[ProductPublic]:
     # No tenant_id filter on purpose: RLS scopes the session to the current
-    # tenant. Phase 6 expands this into full catalog browsing.
-    result = await session.scalars(
-        select(Product).where(Product.status == ProductStatus.PUBLISHED).order_by(Product.title)
-    )
+    # tenant. Search is the tsvector fallback (brief §15.1); Elasticsearch is
+    # the V3 stretch indexer.
+    query = select(Product).where(Product.status == ProductStatus.PUBLISHED)
+    if q:
+        document = func.to_tsvector("english", Product.title + " " + Product.description)
+        query = query.where(document.op("@@")(func.websearch_to_tsquery("english", q)))
+    result = await session.scalars(query.order_by(Product.title))
     return [
         ProductPublic(
             id=p.id,

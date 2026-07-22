@@ -36,8 +36,9 @@ async def list_audit_entries(
     created_after: Annotated[datetime | None, Query()] = None,
     created_before: Annotated[datetime | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
 ) -> list[AuditEntryOut]:
-    query = select(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit)
+    query = select(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit).offset(offset)
     if action:
         query = query.where(AuditLog.action == action)
     if actor_user_id:

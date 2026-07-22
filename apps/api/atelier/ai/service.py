@@ -134,5 +134,9 @@ async def generate_marketing_copy(
         )
     )
     await session.flush()
+    # Commit BEFORE caching: if the cache were written first and the commit
+    # failed, every later request would cache-hit and the paid model call
+    # would never be cost-logged. (Teardown commit becomes a no-op.)
+    await session.commit()
     await redis.set(key, copy.model_dump_json(), ex=CACHE_TTL_SECONDS)
     return copy, False

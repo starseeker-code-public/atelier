@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
@@ -262,9 +262,27 @@ async def set_stock(
     ).first()
     if variant is None or variant.inventory is None:
         raise HTTPException(status_code=404, detail="variant_not_found")
-    before = variant.inventory.stock_count
+    # Lock the row for the rest of the transaction, then write with a
+    # server-side version bump — a plain ORM read-modify-write here would race
+    # concurrent checkout reservations (resurrecting reserved stock and
+    # regressing `version`).
+    before = (
+        await session.execute(
+            text("SELECT stock_count FROM inventory WHERE variant_id = :vid FOR UPDATE"),
+            {"vid": variant_id},
+        )
+    ).scalar_one()
+    new_version = (
+        await session.execute(
+            text(
+                "UPDATE inventory SET stock_count = :new_count, version = version + 1 "
+                "WHERE variant_id = :vid RETURNING version"
+            ),
+            {"vid": variant_id, "new_count": body.stock_count},
+        )
+    ).scalar_one()
     variant.inventory.stock_count = body.stock_count
-    variant.inventory.version += 1
+    variant.inventory.version = int(new_version)
     session.add(
         audit_row(
             tenant_id=owner.tenant_id,

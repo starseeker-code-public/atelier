@@ -27,6 +27,7 @@ class Settings(BaseSettings):
 
     # Stripe
     stripe_secret_key: str = ""  # sk_test_... must be set in .env
+    stripe_publishable_key: str = ""  # pk_test_... safe to expose to browsers
     stripe_webhook_signing_secret: str = ""  # whsec_...
     stripe_application_fee_pct: float = 0.05  # 5%
 

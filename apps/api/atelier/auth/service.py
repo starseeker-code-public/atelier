@@ -78,7 +78,11 @@ async def signup_owner(
         country=country.upper(),
     )
     session.add(tenant)
-    await session.flush()
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        # concurrent signup won the slug — same race class as the email below
+        raise HTTPException(status_code=409, detail="slug_taken") from exc
     user = User(
         tenant_id=tenant.id,
         email=email,

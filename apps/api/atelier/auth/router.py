@@ -38,7 +38,9 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
         httponly=True,
         secure=_secure_cookies(),
         samesite="lax",
-        path="/auth/owner",
+        # path="/" because browsers reach the API behind an /api prefix (Vite
+        # proxy in dev, Caddy in prod) — a /auth/owner path would never match.
+        path="/",
     )
 
 

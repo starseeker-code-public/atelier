@@ -35,12 +35,22 @@ async def resolve_session(token: str, *, tenant_id: UUID) -> UUID | None:
     stored_tenant, _, stored_user = raw.partition(":")
     if stored_tenant != str(tenant_id):
         return None  # session minted on another tenant's storefront
-    await redis.expire(f"sess:{token}", settings.customer_session_ttl_seconds)
+    # Slide BOTH TTLs: if only the session slid, a >TTL-active user's token
+    # would fall out of the index and survive revoke_all_sessions (ASVS 3.3).
+    ttl = settings.customer_session_ttl_seconds
+    async with redis.pipeline(transaction=False) as pipe:
+        pipe.expire(f"sess:{token}", ttl)
+        pipe.expire(_user_sessions_key(UUID(stored_tenant), UUID(stored_user)), ttl)
+        await pipe.execute()
     return UUID(stored_user)
 
 
 async def destroy_session(token: str) -> None:
+    raw = await redis.get(f"sess:{token}")
     await redis.delete(f"sess:{token}")
+    if raw:  # drop the token from the per-user index too
+        tenant_id, _, user_id = raw.partition(":")
+        await redis.srem(_user_sessions_key(UUID(tenant_id), UUID(user_id)), token)
 
 
 async def revoke_all_sessions(*, tenant_id: UUID, user_id: UUID) -> None:

@@ -32,18 +32,28 @@ def verify_event(payload: bytes, signature_header: str | None) -> stripe.Event:
     return event
 
 
+# Short lease on the in-flight state: a worker killed mid-processing (SIGKILL,
+# OOM) can't release its claim, so the lease must expire fast enough for
+# Stripe's retry schedule to reclaim the event. Processing is DB writes plus
+# at most one Stripe call — two minutes is generous.
+PROCESSING_LEASE_SECONDS = 120
+
+
 async def claim_event(event_id: str) -> str:
     """Atomically claim an event id. Returns:
 
     - "claimed"    — we own it; process, then mark_event_done / release_event
     - "done"       — fully processed earlier → ack as duplicate
-    - "processing" — another worker holds it right now → non-2xx so Stripe retries
+    - "processing" — another worker holds the lease right now → non-2xx so
+                     Stripe retries (and can reclaim once the lease expires)
 
-    The claim is only promoted to "done" AFTER the DB commit — a handler
-    crash releases the claim and Stripe's retry gets processed, not dropped.
+    The claim is only promoted to "done" (7-day TTL) AFTER the DB commit — a
+    handler crash releases it, a dead worker's lease lapses; either way
+    Stripe's retry gets processed, not dropped. If a lease ever lapses
+    mid-flight, the conditional state transitions make the replay a no-op.
     """
     key = f"stripe:evt:{event_id}"
-    if await redis.set(key, "processing", nx=True, ex=EVENT_DEDUPE_TTL_SECONDS):
+    if await redis.set(key, "processing", nx=True, ex=PROCESSING_LEASE_SECONDS):
         return "claimed"
     return "done" if await redis.get(key) == "done" else "processing"
 

@@ -19,6 +19,26 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # Fail LOUDLY and actionably if the pre-fix race already produced
+    # duplicates — a bare unique-index failure mid-deploy is much worse.
+    op.execute(
+        """
+        DO $$
+        DECLARE dupes text;
+        BEGIN
+            SELECT string_agg(lower(email), ', ') INTO dupes FROM (
+                SELECT lower(email) AS email FROM users WHERE role = 'owner'
+                GROUP BY lower(email) HAVING count(*) > 1
+            ) d;
+            IF dupes IS NOT NULL THEN
+                RAISE EXCEPTION
+                    'duplicate owner emails exist (%s); merge or retire these accounts before migrating',
+                    dupes;
+            END IF;
+        END
+        $$;
+        """
+    )
     op.execute(
         "CREATE UNIQUE INDEX uq_users_owner_email ON users (lower(email)) "
         "WHERE role = 'owner'"
