@@ -54,9 +54,10 @@ request → tenant_middleware (resolve slug, platform engine)
 ```
 
 One transaction per request. The GUC is transaction-local, so it can never
-leak across pooled connections. Handlers must **not** call `commit()` — a
-mid-request commit clears the GUC and every later query returns zero rows
-(loud, fail-closed, and covered by tests).
+leak across pooled connections (covered by a request-sequence test). Handlers
+must **not** call `commit()` — the `session.begin()` context is then closed,
+so the next statement raises `InvalidRequestError` → a loud 500, never a
+silent cross-tenant result.
 
 ## Why not FORCE ROW LEVEL SECURITY?
 

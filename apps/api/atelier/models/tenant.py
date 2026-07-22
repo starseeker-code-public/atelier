@@ -17,9 +17,10 @@ class Tenant(TimestampMixin, Base):
     display_name: Mapped[str] = mapped_column(String(120))
     default_currency: Mapped[str] = mapped_column(String(3))  # ISO 4217, single per tenant (V1)
     country: Mapped[str] = mapped_column(String(2), default="US")  # ISO 3166-1 alpha-2
-    # Denormalized pointer for hot paths (checkout); full status lives in StripeAccount.
-    stripe_account_id: Mapped[str | None] = mapped_column(String(255))
     branding: Mapped[dict[str, Any]] = mapped_column(default=dict)  # logo url, palette, copy
+    # No stripe_account_id here on purpose: tenants is app-role-readable for
+    # storefront branding, so Stripe ids live only in the RLS-guarded
+    # stripe_accounts table (see review: phase 2, finding 2).
 
     stripe_account: Mapped["StripeAccount | None"] = relationship(back_populates="tenant")
 

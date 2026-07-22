@@ -17,6 +17,7 @@ from atelier.models import (
     Payment,
     PaymentKind,
     Product,
+    ProductStatus,
     ShippingLabel,
     StripeAccount,
     Tenant,
@@ -74,7 +75,9 @@ async def seed_tenant_graph(slug: str) -> UUID:
                 StripeAccount(tenant_id=t.id, stripe_account_id=f"acct_{slug}", country="US"),
             ]
         )
-        p = Product(tenant_id=t.id, title="Bowl", slug="bowl")
+        p = Product(
+            tenant_id=t.id, title=f"Bowl {slug}", slug="bowl", status=ProductStatus.PUBLISHED
+        )
         s.add(p)
         await s.flush()
         v = Variant(

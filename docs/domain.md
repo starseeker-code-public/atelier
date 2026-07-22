@@ -54,10 +54,10 @@ erDiagram
 
 Cardinality notes:
 
-- `Tenant.stripe_account_id` is a denormalized pointer used on hot paths
-  (checkout builds the PaymentIntent `transfer_data.destination` from it);
-  the authoritative onboarding status lives in `stripe_accounts` and is
-  refreshed by `account.updated` webhooks.
+- Stripe account ids live **only** in `stripe_accounts` (RLS-guarded).
+  The `tenants` table is readable by every tenant session (storefronts need
+  branding for any host), so it deliberately carries nothing sensitive.
+  Onboarding status is refreshed by `account.updated` webhooks.
 - An `Order` can have multiple `Payment` rows: one `charge`, zero or more
   `refund`s (partial refunds are separate rows).
 - `Inventory` is one-to-one with `Variant` (PK = `variant_id`). It exists as

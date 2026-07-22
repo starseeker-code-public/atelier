@@ -1,14 +1,11 @@
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from pydantic import BaseModel
 
-from ..deps import get_current_tenant
-from ..models import Tenant
+from ..deps import CurrentTenant
 
 router = APIRouter(tags=["tenants"])
-
-CurrentTenant = Annotated[Tenant, Depends(get_current_tenant)]
 
 
 class TenantPublic(BaseModel):

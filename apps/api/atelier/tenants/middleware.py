@@ -31,7 +31,8 @@ async def resolve_tenant_by_slug(slug: str) -> Tenant | None:
 async def tenant_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    host = request.headers.get("host", "").split(":")[0].lower()
+    # strip port and any trailing dot (absolute-FQDN form: "shop.atelier.tld.")
+    host = request.headers.get("host", "").split(":")[0].rstrip(".").lower()
     base = settings.base_domain
 
     tenant: Tenant | None = None

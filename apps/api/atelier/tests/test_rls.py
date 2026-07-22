@@ -47,6 +47,54 @@ async def test_cannot_insert_rows_for_another_tenant() -> None:
             await s.flush()
 
 
+async def test_cross_tenant_update_and_delete_affect_zero_rows() -> None:
+    tenant_a = await seed_tenant_graph(unique_slug("upd"))
+    tenant_b = await seed_tenant_graph(unique_slug("del"))
+
+    async with tenant_session(tenant_a) as s:
+        updated = await s.execute(
+            text("UPDATE products SET title = 'hacked' WHERE tenant_id = :tid RETURNING id"),
+            {"tid": tenant_b},
+        )
+        deleted = await s.execute(
+            text("DELETE FROM products WHERE tenant_id = :tid RETURNING id"), {"tid": tenant_b}
+        )
+    assert updated.all() == []
+    assert deleted.all() == []
+
+    async with tenant_session(tenant_b) as s:
+        titles = (await s.scalars(text("SELECT title FROM products"))).all()
+    assert titles and all("hacked" not in t for t in titles)
+
+
+async def test_app_role_cannot_update_or_delete_audit_logs() -> None:
+    """Invariant #4: append-only at the database level."""
+    tenant_a = await seed_tenant_graph(unique_slug("aud"))
+
+    with pytest.raises(ProgrammingError):
+        async with tenant_session(tenant_a) as s:
+            await s.execute(text("UPDATE audit_logs SET action = 'tampered'"))
+
+    with pytest.raises(ProgrammingError):
+        async with tenant_session(tenant_a) as s:
+            await s.execute(text("DELETE FROM audit_logs"))
+
+
+async def test_app_role_cannot_read_stripe_ids_via_tenants_table() -> None:
+    """tenants is world-readable for branding; Stripe ids must not live there."""
+    tenant_a = await seed_tenant_graph(unique_slug("strp"))
+    async with tenant_session(tenant_a) as s:
+        cols = (
+            await s.scalars(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'tenants'"
+                )
+            )
+        ).all()
+    assert "stripe_account_id" not in cols
+
+
 async def test_app_role_cannot_write_tenants_table() -> None:
     tenant_a = await seed_tenant_graph(unique_slug("fff"))
 

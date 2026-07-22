@@ -2,18 +2,14 @@ import asyncio
 import os
 from logging.config import fileConfig
 
+from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from alembic import context
-
-# Import all models so autogenerate can detect them
-from atelier.models import Base  # noqa: F401 — side-effect import registers all mappers
-from atelier.models import (  # noqa: F401
-    AuditLog, Inventory, Order, OrderItem, Payment,
-    Product, ShippingLabel, StripeAccount, Tenant, User, Variant,
-)
+# Import all models so autogenerate can detect them (side-effect registration)
+from atelier import models as _models  # noqa: F401
+from atelier.models import Base
 
 config = context.config
 

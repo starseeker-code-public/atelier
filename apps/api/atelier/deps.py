@@ -3,13 +3,16 @@
 Session model: ONE transaction per request. Handlers call ``flush()``, never
 ``commit()`` — the transaction commits when the dependency exits cleanly and
 rolls back on any exception. This keeps the ``app.tenant_id`` GUC (which is
-``SET LOCAL``-scoped) alive for the whole request; a stray mid-request commit
-would clear it and RLS would fail closed (zero rows), which tests catch loudly.
+``SET LOCAL``-scoped) alive for the whole request. A stray mid-request
+``commit()`` raises ``InvalidRequestError`` on the next statement (the
+``session.begin()`` context is closed) — a loud 500, never a silent
+cross-tenant result.
 """
 
 from collections.abc import AsyncGenerator
+from typing import Annotated
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,3 +45,8 @@ async def get_platform_session() -> AsyncGenerator[AsyncSession, None]:
     never expose to tenant-scoped routes."""
     async with PlatformSessionLocal() as session, session.begin():
         yield session
+
+
+CurrentTenant = Annotated[Tenant, Depends(get_current_tenant)]
+SessionDep = Annotated[AsyncSession, Depends(get_session)]
+PlatformSessionDep = Annotated[AsyncSession, Depends(get_platform_session)]
