@@ -27,9 +27,7 @@ os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 os.environ["ENVIRONMENT"] = "test"
 # Isolated test Redis DB, flushed at session start. Override the DB index to
 # run concurrent suites: ATELIER_TEST_REDIS_DB=8 uv run pytest
-os.environ["REDIS_URL"] = (
-    f"redis://localhost:6379/{os.environ.get('ATELIER_TEST_REDIS_DB', '9')}"
-)
+os.environ["REDIS_URL"] = f"redis://localhost:6379/{os.environ.get('ATELIER_TEST_REDIS_DB', '9')}"
 # Every HTTP test shares one client IP; keep signup buckets out of the way.
 # Rate-limit tests tighten these via monkeypatch.
 os.environ["SIGNUP_RATE_CAPACITY"] = "10000"

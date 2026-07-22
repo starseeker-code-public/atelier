@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     # Anthropic
     anthropic_api_key: str = ""
     ai_enabled: bool = True
+    ai_model: str = "claude-haiku-4-5-20251001"
+    # Haiku 4.5 pricing in micro-USD per token: $1/MTok in, $5/MTok out
+    ai_input_cost_micros_per_token: int = 1
+    ai_output_cost_micros_per_token: int = 5
 
     # Email
     email_backend: str = "console"  # console | postmark (postmark lands in Phase 9)

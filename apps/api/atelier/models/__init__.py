@@ -1,3 +1,4 @@
+from .ai import AICall
 from .audit import AuditLog
 from .base import Base, TimestampMixin
 from .catalog import Inventory, Product, Variant
@@ -16,6 +17,7 @@ from .user import User
 
 __all__ = [
     "ORDER_STATE_TRANSITIONS",
+    "AICall",
     "AuditLog",
     "Base",
     "Inventory",
