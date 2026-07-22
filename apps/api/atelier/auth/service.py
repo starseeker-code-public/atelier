@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit.service import audit_row
 from ..email.backend import EmailMessage, get_email_backend
+from ..email.dispatch import dispatch_welcome
 from ..models import Tenant, User, UserRole
 from ..redis import redis
 from ..settings import settings
@@ -168,6 +169,8 @@ async def verify_email(session: AsyncSession, *, token: str) -> None:
     if user.email_verified_at is None:
         user.email_verified_at = datetime.now(UTC)
         await session.flush()
+        tenant = await session.get(Tenant, user.tenant_id)
+        await dispatch_welcome(user, tenant.display_name if tenant else "Atelier")
 
 
 async def request_password_reset(session: AsyncSession, *, email: str, role: UserRole) -> None:

@@ -5,6 +5,7 @@ from .ai.router import router as ai_router
 from .audit.router import router as audit_router
 from .auth.router import router as auth_router
 from .db import engine
+from .logging import setup_logging
 from .orders.router import router as orders_router
 from .products.dashboard_router import router as dashboard_catalog_router
 from .products.router import router as products_router
@@ -14,6 +15,7 @@ from .tenants.router import router as tenants_router
 
 
 def create_app() -> FastAPI:
+    setup_logging()
     app = FastAPI(title="Atelier API", version="0.1.0")
     app.middleware("http")(tenant_middleware)
     app.include_router(auth_router)

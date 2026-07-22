@@ -26,6 +26,12 @@ api-migrate:
 api-migration name:
     cd apps/api && uv run alembic revision --autogenerate -m "{{name}}"
 
+worker:
+    cd apps/api && uv run celery -A atelier.celery_app worker -Q default,email,ai,stripe --loglevel INFO
+
+beat:
+    cd apps/api && uv run celery -A atelier.celery_app beat --loglevel INFO
+
 # ── Infra ─────────────────────────────────────────────────────────────────────
 
 dev-up:

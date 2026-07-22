@@ -42,7 +42,20 @@ class ConsoleEmailBackend:
         )
 
 
+class CeleryEmailBackend:
+    """Enqueues delivery to the email queue (Postmark in the worker). Used for
+    content-carrying mail (verification/reset tokens) that cannot be re-built
+    from ids; domain emails use the id-carrying tasks in tasks.py instead."""
+
+    async def send(self, message: EmailMessage) -> None:
+        from .tasks import send_raw  # local import: avoid celery at module import
+
+        send_raw.delay(message.to, message.subject, message.body)
+
+
 def get_email_backend() -> EmailBackend:
     if settings.email_backend == "console":
         return ConsoleEmailBackend()
-    raise NotImplementedError(f"email backend {settings.email_backend!r} arrives in Phase 9")
+    if settings.email_backend == "postmark":
+        return CeleryEmailBackend()
+    raise ValueError(f"unknown email backend {settings.email_backend!r}")

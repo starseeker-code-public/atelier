@@ -28,7 +28,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..audit.service import audit_row
-from ..email.backend import EmailMessage, get_email_backend
+from ..email.dispatch import (
+    dispatch_order_confirmation,
+    dispatch_refund_notice,
+    dispatch_shipping_update,
+)
 from ..models import (
     Order,
     OrderItem,
@@ -38,6 +42,7 @@ from ..models import (
     PaymentStatus,
     Product,
     ProductStatus,
+    ShippingLabel,
     StripeAccount,
     Tenant,
     User,
@@ -284,7 +289,56 @@ async def refund_order(session: AsyncSession, *, owner: User, order_id: UUID) ->
         )
     )
     await session.flush()
+    customer = await session.get(User, order.customer_user_id)
+    if customer is not None:
+        await dispatch_refund_notice(order, customer, order.total_minor)
     return order
+
+
+# ── Fulfillment (owner dashboard, RLS-scoped session) ────────────────────────
+
+
+async def _load_tenant_order(session: AsyncSession, order_id: UUID) -> Order:
+    order = (
+        await session.scalars(
+            select(Order).where(Order.id == order_id).options(selectinload(Order.items))
+        )
+    ).first()
+    if order is None:  # other tenants' orders are invisible via RLS
+        raise HTTPException(status_code=404, detail="order_not_found")
+    return order
+
+
+async def start_fulfillment(session: AsyncSession, *, owner: User, order_id: UUID) -> Order:
+    order = await _load_tenant_order(session, order_id)
+    await transition_order(session, order, OrderState.FULFILLING, actor_user_id=owner.id)
+    return order
+
+
+async def ship_order(
+    session: AsyncSession,
+    *,
+    owner: User,
+    order_id: UUID,
+    carrier: str,
+    tracking_number: str,
+    cost_minor: int,
+) -> tuple[Order, ShippingLabel]:
+    """fulfilling → shipped: label first, transition gates the email."""
+    order = await _load_tenant_order(session, order_id)
+    label = ShippingLabel(
+        tenant_id=order.tenant_id,
+        order_id=order.id,
+        carrier=carrier,
+        tracking_number=tracking_number,
+        cost_minor=cost_minor,
+    )
+    session.add(label)
+    await transition_order(session, order, OrderState.SHIPPED, actor_user_id=owner.id)
+    customer = await session.get(User, order.customer_user_id)
+    if customer is not None:
+        await dispatch_shipping_update(order, customer, label)
+    return order, label
 
 
 # ── Webhook appliers (platform session; system actor) ────────────────────────
@@ -345,17 +399,7 @@ async def apply_payment_intent_succeeded(
 
     customer = await session.get(User, order.customer_user_id)
     if customer is not None:
-        # Phase 9 moves this behind Celery; console/dev path sends inline.
-        await get_email_backend().send(
-            EmailMessage(
-                to=customer.email,
-                subject="Your order is confirmed",
-                body=(
-                    f"Order {order.id} is confirmed. "
-                    f"Total: {order.total_minor / 100:.2f} {order.currency}."
-                ),
-            )
-        )
+        await dispatch_order_confirmation(order, customer)
     return order.tenant_id
 
 

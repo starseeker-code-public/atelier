@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
-from ..auth.deps import CurrentCustomer, CurrentOwner
+from ..auth.deps import CurrentCustomer, CurrentOwner, OwnerSessionDep
 from ..deps import CurrentTenant, PlatformSessionDep, SessionDep
 from ..idempotency import IdempotencyKey, idempotent_operation
 from ..models import Order
@@ -178,6 +178,38 @@ async def cancel_order(
         out = order_out(order)
         idem.response = out.model_dump(mode="json")
     return out
+
+
+@router.post("/dashboard/orders/{order_id}/fulfill")
+async def start_fulfillment(
+    order_id: UUID, owner: CurrentOwner, session: OwnerSessionDep
+) -> OrderOut:
+    """paid → fulfilling. Plain state change: naturally idempotent via the
+    state machine (repeat → 409), no Idempotency-Key needed."""
+    order = await service.start_fulfillment(session, owner=owner, order_id=order_id)
+    return order_out(order)
+
+
+class ShipIn(BaseModel):
+    carrier: str = Field(min_length=1, max_length=50)
+    tracking_number: str = Field(min_length=1, max_length=100)
+    cost_minor: Annotated[int, Field(ge=0)] = 0
+
+
+@router.post("/dashboard/orders/{order_id}/ship")
+async def ship_order(
+    order_id: UUID, body: ShipIn, owner: CurrentOwner, session: OwnerSessionDep
+) -> OrderOut:
+    """fulfilling → shipped: creates the shipping label + notifies the customer."""
+    order, _ = await service.ship_order(
+        session,
+        owner=owner,
+        order_id=order_id,
+        carrier=body.carrier,
+        tracking_number=body.tracking_number,
+        cost_minor=body.cost_minor,
+    )
+    return order_out(order)
 
 
 @router.post("/orders/{order_id}/refund")
