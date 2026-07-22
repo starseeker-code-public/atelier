@@ -320,6 +320,10 @@ async def refund_order(session: AsyncSession, *, owner: User, order_id: UUID) ->
             status=PaymentStatus.SUCCEEDED,
             amount_minor=order.total_minor,
             currency=order.currency,
+            # Full refund reverses the transfer AND returns the application fee
+            # (see _create_refund_sync); record the returned fee as negative so
+            # charge fee + refund fee net to zero in the ledger.
+            application_fee_minor=-_application_fee_minor(order.total_minor),
             stripe_payment_intent_id=order.payment_intent_id,
             stripe_refund_id=refund_id,
         )

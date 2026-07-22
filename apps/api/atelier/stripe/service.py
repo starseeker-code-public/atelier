@@ -129,10 +129,23 @@ def _cancel_payment_intent_sync(payment_intent_id: str) -> None:
 
 
 def _create_refund_sync(*, payment_intent_id: str, order_id: str) -> str:
+    """Full refund of a Connect DESTINATION charge (brief §10.3).
+
+    reverse_transfer + refund_application_fee are mandatory here: without them
+    Stripe refunds the customer from the PLATFORM balance while the artisan
+    keeps the transferred funds and the platform keeps a fee it's returning —
+    i.e. the platform eats ~95% of every refund. With them, the transfer to
+    the connected account is clawed back and the application fee is returned,
+    so a full refund is net-zero for the platform.
+    """
     if _fake_mode():
         return f"re_fake_{uuid4().hex[:16]}"
     refund = _client().refunds.create(
-        params={"payment_intent": payment_intent_id},
+        params={
+            "payment_intent": payment_intent_id,
+            "reverse_transfer": True,
+            "refund_application_fee": True,
+        },
         options={"idempotency_key": f"refund:{order_id}"},
     )
     return str(refund.id)

@@ -369,10 +369,45 @@ async def test_refund_paid_order(fake_payments: dict[str, int]) -> None:
         assert fake_payments["refund"] == 1
 
     async with PlatformSessionLocal() as s:
-        kinds = (
-            await s.scalars(select(Payment.kind).where(Payment.order_id == UUID(order["id"])))
+        payments = (
+            await s.scalars(select(Payment).where(Payment.order_id == UUID(order["id"])))
         ).all()
-    assert sorted(k.value for k in kinds) == ["charge", "refund"]
+    by_kind = {p.kind.value: p for p in payments}
+    assert sorted(by_kind) == ["charge", "refund"]
+    # charge fee + refund fee net to zero: the full refund returns the fee
+    assert by_kind["charge"].application_fee_minor == 250  # 5% of 5000
+    assert by_kind["refund"].application_fee_minor == -250
+    assert sum(p.application_fee_minor for p in payments) == 0
+
+
+def test_refund_reverses_transfer_and_application_fee(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real Connect refund MUST reverse the transfer and return the fee,
+    or the platform eats ~95% of every refund (destination-charge semantics)."""
+    import stripe
+
+    from atelier.settings import settings
+    from atelier.stripe import service as stripe_service
+
+    captured: dict[str, object] = {}
+
+    class FakeRefunds:
+        def create(self, *, params: dict[str, object], options: dict[str, object]) -> object:
+            captured.update(params)
+            return type("R", (), {"id": "re_test_123"})()
+
+    class FakeClient:
+        refunds = FakeRefunds()
+
+    monkeypatch.setattr(settings, "stripe_secret_key", "sk_test_dummy")
+    monkeypatch.setattr(stripe, "StripeClient", lambda *a, **k: FakeClient())
+
+    refund_id = stripe_service._create_refund_sync(payment_intent_id="pi_test", order_id="ord_test")
+
+    assert refund_id == "re_test_123"
+    assert captured["reverse_transfer"] is True
+    assert captured["refund_application_fee"] is True
 
 
 async def test_paid_order_is_immutable(fake_payments: dict[str, int]) -> None:
