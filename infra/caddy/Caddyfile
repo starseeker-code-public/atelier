@@ -1,0 +1,64 @@
+# Atelier edge: wildcard TLS (Cloudflare DNS-01), SPA serving, /api proxying.
+# Env: DOMAIN (e.g. atelier.example.com), CLOUDFLARE_API_TOKEN.
+
+{
+	email {$ACME_EMAIL}
+}
+
+(security_headers) {
+	header {
+		X-Frame-Options DENY
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+	}
+}
+
+(api_proxy) {
+	# Same-origin /api/* → FastAPI. Host header is preserved by default,
+	# which the tenant middleware depends on.
+	handle_path /api/* {
+		reverse_proxy atelier-prod-api:8000
+	}
+}
+
+# Dashboard (platform surface)
+dashboard.{$DOMAIN} {
+	import security_headers
+	import api_proxy
+	header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'"
+	handle {
+		root * /srv/dashboard
+		try_files {path} /index.html
+		file_server
+	}
+	tls {
+		dns cloudflare {$CLOUDFLARE_API_TOKEN}
+	}
+}
+
+# API host (Stripe webhooks post here: https://api.<domain>/stripe/webhook)
+api.{$DOMAIN} {
+	import security_headers
+	reverse_proxy atelier-prod-api:8000
+	tls {
+		dns cloudflare {$CLOUDFLARE_API_TOKEN}
+	}
+}
+
+# Tenant storefronts (any subdomain) + apex
+*.{$DOMAIN}, {$DOMAIN} {
+	import security_headers
+	import api_proxy
+	# Stripe Elements needs js.stripe.com + api.stripe.com + frames
+	header Content-Security-Policy "default-src 'self'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.stripe.com; frame-src https://js.stripe.com https://hooks.stripe.com; frame-ancestors 'none'"
+	handle {
+		root * /srv/storefront
+		try_files {path} /index.html
+		file_server
+	}
+	tls {
+		dns cloudflare {$CLOUDFLARE_API_TOKEN}
+	}
+}

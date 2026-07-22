@@ -43,3 +43,9 @@ Thumbs.db
 sk_live_*
 sk_test_*
 rk_live_*
+
+# Frontend
+node_modules/
+storybook-static/
+apps/web/*/dist/
+.env.prod

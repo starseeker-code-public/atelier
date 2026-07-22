@@ -1,0 +1,83 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: atelier
+          POSTGRES_PASSWORD: atelier
+          POSTGRES_DB: atelier
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U atelier" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen --all-extras
+      - run: uv run ruff check .
+      - run: uv run black --check atelier/
+      - run: uv run mypy --strict atelier/
+      - run: uv run alembic upgrade head
+        env:
+          DATABASE_URL: postgresql+asyncpg://atelier:atelier@localhost:5432/atelier
+      - run: uv run pytest -q
+      # Coverage gate (brief §19.1): >=80% on the money/auth/audit packages
+      - run: >
+          uv run pytest -q --cov=atelier/auth --cov=atelier/orders
+          --cov=atelier/stripe --cov=atelier/audit --cov-fail-under=80
+      - run: uv run pip-audit --skip-editable || true  # advisory for now; flip to hard-fail post-launch
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build --workspaces --if-present
+      - run: npm test --workspaces --if-present
+      - run: npm run build-storybook -w @atelier/ui
+      - run: npm audit --omit dev --audit-level high
+
+  secrets-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: block live Stripe keys
+        run: |
+          ! grep -rE "sk_live_[a-zA-Z0-9]+" --exclude-dir=.git --exclude-dir=node_modules .
+
+  deploy:
+    # Deploys the compose stack on pushes to main. Requires a configured
+    # environment (Hearth primary / Render fallback) with SSH or API secrets;
+    # intentionally a no-op until those secrets exist.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [api, web, secrets-scan]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "configure HEARTH_SSH_KEY / RENDER_API_KEY secrets to enable deploys"

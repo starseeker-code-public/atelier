@@ -1,4 +1,7 @@
-from fastapi import FastAPI
+import asyncio
+
+import kombu
+from fastapi import FastAPI, Response
 from sqlalchemy import text
 
 from .ai.router import router as ai_router
@@ -11,6 +14,8 @@ from .logging import setup_logging
 from .orders.router import router as orders_router
 from .products.dashboard_router import router as dashboard_catalog_router
 from .products.router import router as products_router
+from .redis import redis
+from .settings import settings
 from .stripe.router import router as stripe_router
 from .tenants.middleware import tenant_middleware
 from .tenants.router import router as tenants_router
@@ -34,10 +39,50 @@ def create_app() -> FastAPI:
     app.include_router(stripe_router)
 
     @app.get("/healthz")
-    async def healthz() -> dict[str, str]:
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
-        return {"status": "ok"}
+    async def healthz(response: Response) -> dict[str, str]:
+        """Comprehensive dependency report (brief §17 DoD). Infrastructure is
+        probed live; external providers report configuration presence only —
+        a health probe must never spend money or burn rate limits."""
+        checks: dict[str, str] = {}
+        try:
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            checks["database"] = "ok"
+        except Exception:  # noqa: BLE001
+            checks["database"] = "error"
+        try:
+            await redis.ping()
+            checks["redis"] = "ok"
+        except Exception:  # noqa: BLE001
+            checks["redis"] = "error"
+        try:
+
+            def _rabbit_ping() -> None:
+                connection = kombu.Connection(settings.rabbitmq_url, connect_timeout=2)
+                try:
+                    connection.connect()
+                finally:
+                    connection.release()
+
+            await asyncio.to_thread(_rabbit_ping)
+            checks["rabbitmq"] = "ok"
+        except Exception:  # noqa: BLE001
+            checks["rabbitmq"] = "error"
+        checks["stripe"] = "configured" if settings.stripe_secret_key else "unconfigured"
+        checks["postmark"] = (
+            "configured"
+            if (settings.email_backend == "console" or settings.postmark_server_token)
+            else "unconfigured"
+        )
+        checks["anthropic"] = (
+            "configured"
+            if (not settings.ai_enabled or settings.anthropic_api_key)
+            else "unconfigured"
+        )
+
+        healthy = all(value != "error" for value in checks.values())
+        response.status_code = 200 if healthy else 503
+        return {"status": "ok" if healthy else "degraded", **checks}
 
     return app
 

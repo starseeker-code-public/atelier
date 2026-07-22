@@ -1,0 +1,160 @@
+# Atelier production stack.
+#   docker compose -f infra/compose/docker-compose.prod.yml --env-file .env.prod up -d
+# Naming: project `atelier`, containers `atelier-prod-<service>`, images
+# `atelier-<service>` — `docker ps` must identify this project at a glance.
+# Elasticsearch is deliberately absent: V1 search is Postgres tsvector; the
+# ES indexer is the V3 stretch (brief §17).
+
+name: atelier
+
+services:
+  api:
+    image: atelier-api
+    build:
+      context: ../../apps/api
+    container_name: atelier-prod-api
+    env_file: [.env.prod]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://atelier_app:${ATELIER_APP_DB_PASSWORD}@postgres:5432/atelier
+      DATABASE_ADMIN_URL: postgresql+asyncpg://atelier:${ATELIER_DB_PASSWORD}@postgres:5432/atelier
+      REDIS_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      RABBITMQ_URL: amqp://atelier:${ATELIER_RABBITMQ_PASSWORD}@rabbitmq:5672//
+      ENVIRONMENT: production
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/healthz', timeout=5).status==200 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  migrate:
+    image: atelier-api
+    container_name: atelier-prod-migrate
+    env_file: [.env.prod]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://atelier:${ATELIER_DB_PASSWORD}@postgres:5432/atelier
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  celery-worker:
+    image: atelier-api
+    container_name: atelier-prod-celery-worker
+    env_file: [.env.prod]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://atelier_app:${ATELIER_APP_DB_PASSWORD}@postgres:5432/atelier
+      DATABASE_ADMIN_URL: postgresql+asyncpg://atelier:${ATELIER_DB_PASSWORD}@postgres:5432/atelier
+      REDIS_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      RABBITMQ_URL: amqp://atelier:${ATELIER_RABBITMQ_PASSWORD}@rabbitmq:5672//
+      ENVIRONMENT: production
+    command: ["celery", "-A", "atelier.celery_app", "worker",
+              "-Q", "default,email,ai,stripe", "--loglevel", "INFO"]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  celery-beat:
+    image: atelier-api
+    container_name: atelier-prod-celery-beat
+    env_file: [.env.prod]
+    environment:
+      RABBITMQ_URL: amqp://atelier:${ATELIER_RABBITMQ_PASSWORD}@rabbitmq:5672//
+      REDIS_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      ENVIRONMENT: production
+    command: ["celery", "-A", "atelier.celery_app", "beat", "--loglevel", "INFO"]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+
+  edge:
+    image: atelier-edge
+    build:
+      context: ../..
+      dockerfile: infra/caddy/Dockerfile
+    container_name: atelier-prod-edge
+    env_file: [.env.prod]
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: atelier-prod-postgres
+    environment:
+      POSTGRES_USER: atelier
+      POSTGRES_PASSWORD: ${ATELIER_DB_PASSWORD}
+      POSTGRES_DB: atelier
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atelier"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: atelier-prod-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: atelier-prod-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: atelier
+      RABBITMQ_DEFAULT_PASS: ${ATELIER_RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  backup:
+    image: postgres:16-alpine
+    container_name: atelier-prod-backup
+    environment:
+      PGPASSWORD: ${ATELIER_DB_PASSWORD}
+      BACKUP_RETENTION_DAYS: "14"
+    volumes:
+      - ../backup/backup.sh:/usr/local/bin/atelier-backup.sh:ro
+      - backups:/backups
+    entrypoint: ["/bin/sh", "-c",
+      "while true; do /usr/local/bin/atelier-backup.sh; sleep 86400; done"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:
+  caddy_data:
+  caddy_config:
+  backups:
