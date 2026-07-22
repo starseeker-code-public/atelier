@@ -49,3 +49,4 @@ node_modules/
 storybook-static/
 apps/web/*/dist/
 .env.prod
+test-results/

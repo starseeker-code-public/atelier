@@ -1,0 +1,5 @@
+/* Single Tailwind root: pulls in the shared theme (which imports tailwindcss)
+   and widens content detection to the shared ui package, whose sources live
+   outside this app's root and would otherwise not be scanned. */
+@import "@atelier/ui/theme.css";
+@source "../../../packages/ui/src";

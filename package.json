@@ -1,0 +1,23 @@
+{
+  "name": "atelier-workspace",
+  "private": true,
+  "workspaces": [
+    "apps/packages/api-types",
+    "apps/packages/ui",
+    "apps/web/storefront",
+    "apps/web/dashboard"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "e2e": "playwright test -c apps/web/e2e"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true,
+    "msw@2.15.0": true
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1"
+  }
+}

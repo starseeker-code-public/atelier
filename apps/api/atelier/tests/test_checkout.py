@@ -486,6 +486,42 @@ async def test_refund_requires_idempotency_key(fake_payments: dict[str, int]) ->
     assert r.status_code == 422
 
 
+async def test_stripe_fake_mode_full_flow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """STRIPE_FAKE=true runs checkout → webhook → paid with zero Stripe calls
+    (used by local dev and Playwright e2e). No fake_payments fixture here —
+    the seams themselves short-circuit."""
+    from atelier.stripe.service import fake_payment_intent_id
+
+    monkeypatch.setattr(settings, "stripe_fake", True)
+    async with client() as c:
+        shop = await setup_shop(c)
+        order = await cart_with_items(c, shop, quantity=1)
+        r = await c.post(
+            "/checkout", json={"order_id": order["id"]}, headers={**shop.host, **idem()}
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["client_secret"].startswith("cs_fake_")
+
+        payload = pi_event(
+            "payment_intent.succeeded",
+            payment_intent_id=fake_payment_intent_id(order["id"]),
+            order_id=order["id"],
+            tenant_id=str(shop.tenant_id),
+        )
+        assert await deliver(c, shop, payload) == "processed"
+        r = await c.get(f"/orders/{order['id']}", headers=shop.host)
+        assert r.json()["state"] == "paid"
+
+
+def test_stripe_fake_mode_refused_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    from atelier.stripe import service as stripe_service_module
+
+    monkeypatch.setattr(settings, "stripe_fake", True)
+    monkeypatch.setattr(settings, "environment", "production")
+    with pytest.raises(RuntimeError, match="never be enabled in production"):
+        stripe_service_module._fake_mode()
+
+
 async def test_customers_cannot_see_each_others_orders(fake_payments: dict[str, int]) -> None:
     async with client() as c:
         shop = await setup_shop(c)

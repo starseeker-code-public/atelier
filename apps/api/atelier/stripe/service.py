@@ -7,7 +7,7 @@ touching the flow logic. NEVER call these seams with live keys in tests.
 
 import asyncio
 from dataclasses import dataclass
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import stripe
 from fastapi import HTTPException
@@ -25,6 +25,22 @@ def _client() -> stripe.StripeClient:
     return stripe.StripeClient(settings.stripe_secret_key)
 
 
+def _fake_mode() -> bool:
+    """STRIPE_FAKE=true short-circuits the seams with deterministic fakes so
+    local dev / Playwright e2e run the full money flow without Stripe. Hard
+    refusal in production — this must never be a live-mode footgun."""
+    if not settings.stripe_fake:
+        return False
+    if settings.environment == "production":
+        raise RuntimeError("STRIPE_FAKE must never be enabled in production")
+    return True
+
+
+def fake_payment_intent_id(order_id: str) -> str:
+    """Deterministic so e2e can construct matching webhook events."""
+    return f"pi_fake_{order_id.replace('-', '')[:24]}"
+
+
 @dataclass(frozen=True)
 class AccountStatus:
     stripe_account_id: str
@@ -34,6 +50,8 @@ class AccountStatus:
 
 
 def _create_express_account_sync(*, country: str, email: str) -> str:
+    if _fake_mode():
+        return f"acct_fake_{uuid4().hex[:16]}"
     account = _client().accounts.create(
         params={
             "type": "express",
@@ -50,6 +68,8 @@ def _create_express_account_sync(*, country: str, email: str) -> str:
 
 def _create_account_link_sync(*, account_id: str) -> str:
     dashboard = f"https://dashboard.{settings.base_domain}"
+    if _fake_mode():
+        return f"{dashboard}/settings/payments?fake_onboarding={account_id}"
     link = _client().account_links.create(
         params={
             "account": account_id,
@@ -80,6 +100,11 @@ def _create_payment_intent_sync(
     idempotency key includes the amount: identical retries reuse the same PI
     (no double-charge), while a re-checkout after a cart edit gets a fresh PI
     instead of Stripe's idempotency_error (the stale PI simply expires)."""
+    if _fake_mode():
+        return PaymentIntentRef(
+            payment_intent_id=fake_payment_intent_id(order_id),
+            client_secret=f"cs_fake_{uuid4().hex}",
+        )
     intent = _client().payment_intents.create(
         params={
             "amount": amount_minor,
@@ -97,10 +122,14 @@ def _create_payment_intent_sync(
 
 
 def _cancel_payment_intent_sync(payment_intent_id: str) -> None:
+    if _fake_mode():
+        return
     _client().payment_intents.cancel(payment_intent_id)
 
 
 def _create_refund_sync(*, payment_intent_id: str, order_id: str) -> str:
+    if _fake_mode():
+        return f"re_fake_{uuid4().hex[:16]}"
     refund = _client().refunds.create(
         params={"payment_intent": payment_intent_id},
         options={"idempotency_key": f"refund:{order_id}"},
@@ -109,6 +138,13 @@ def _create_refund_sync(*, payment_intent_id: str, order_id: str) -> str:
 
 
 def _retrieve_account_sync(account_id: str) -> AccountStatus:
+    if _fake_mode():
+        return AccountStatus(
+            stripe_account_id=account_id,
+            details_submitted=True,
+            charges_enabled=True,
+            payouts_enabled=True,
+        )
     account = _client().accounts.retrieve(account_id)
     return AccountStatus(
         stripe_account_id=account.id,

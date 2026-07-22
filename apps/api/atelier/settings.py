@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     # Stripe
     stripe_secret_key: str = ""  # sk_test_... must be set in .env
     stripe_publishable_key: str = ""  # pk_test_... safe to expose to browsers
+    # Deterministic in-process fakes instead of Stripe API calls — local dev
+    # and e2e only (like the console email backend). Refused in production.
+    stripe_fake: bool = False
     stripe_webhook_signing_secret: str = ""  # whsec_...
     stripe_application_fee_pct: float = 0.05  # 5%
 
