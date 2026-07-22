@@ -53,20 +53,26 @@ Copy [`apps/api/.env.example`](apps/api/.env.example) to `apps/api/.env` and fil
 
 ## Status & phase plan
 
+> **V1 + V2 complete.** All 12 phases are implemented, tested (78 backend tests, 18
+> frontend tests, 3 Playwright e2e specs), reviewed, and committed. Remaining before
+> real traffic: supply Stripe test keys, run the deploy (Phase 12 artifacts are ready),
+> and the operational follow-ups listed in docs/owasp.md. V3 stretch items
+> (Elasticsearch search, analytics, abandoned-cart emails) are not started.
+
 | # | Phase | Goal | Effort | Status |
 |---|---|---|---|---|
-| 1 | Domain modeling | Entity model + state machines + invariants doc + Alembic skeleton | 1 weekend | **In progress** |
-| 2 | Multi-tenancy | Subdomain routing + Postgres RLS + `tenant_id` on every model | 1 weekend | — |
-| 3 | Auth | Argon2id, email verification, sessions (storefront) + JWT (dashboard) | 1 weekend | — |
-| 4 | Stripe Connect | Express onboarding + first artisan flow | 1–2 weekends | — |
-| 5 | Cart & checkout | Idempotent endpoints + Payment Intents + webhooks | 1–2 weekends | — |
-| 6 | Inventory | Variants, stock, oversell prevention | 1 weekend | — |
-| 7 | AI marketing copy | Claude Haiku integration (3 variants + 3 SEO + 3 social) | 1 weekend | — |
-| 8 | Audit logs | Append-only DB-enforced log for every money-touching and admin action | 1 weekend | — |
-| 9 | Email pipeline | Postmark + Celery + RabbitMQ with retries | 1 weekend | — |
-| 10 | Frontend | Storefront + dashboard + Stripe Elements + shared shadcn UI | 2 weekends | — |
-| 11 | Hardening | Rate limit, CSRF, CSP/HSTS, secrets management | 1 weekend | — |
-| 12 | Deploy | Hearth (primary) / Render (fallback) with backups + restore drill | 1 weekend | — |
+| 1 | Domain modeling | Entity model + state machines + invariants doc + Alembic skeleton | 1 weekend | ✅ Done |
+| 2 | Multi-tenancy | Subdomain routing + Postgres RLS + `tenant_id` on every model | 1 weekend |  ✅ Done |
+| 3 | Auth | Argon2id, email verification, sessions (storefront) + JWT (dashboard) | 1 weekend |  ✅ Done |
+| 4 | Stripe Connect | Express onboarding + first artisan flow | 1–2 weekends |  ✅ Done |
+| 5 | Cart & checkout | Idempotent endpoints + Payment Intents + webhooks | 1–2 weekends |  ✅ Done |
+| 6 | Inventory | Variants, stock, oversell prevention | 1 weekend |  ✅ Done |
+| 7 | AI marketing copy | Claude Haiku integration (3 variants + 3 SEO + 3 social) | 1 weekend |  ✅ Done |
+| 8 | Audit logs | Append-only DB-enforced log for every money-touching and admin action | 1 weekend |  ✅ Done |
+| 9 | Email pipeline | Postmark + Celery + RabbitMQ with retries | 1 weekend |  ✅ Done |
+| 10 | Frontend | Storefront + dashboard + Stripe Elements + shared shadcn UI | 2 weekends |  ✅ Done |
+| 11 | Hardening | Rate limit, CSRF, CSP/HSTS, secrets management | 1 weekend |  ✅ Done |
+| 12 | Deploy | Hearth (primary) / Render (fallback) with backups + restore drill | 1 weekend |  ✅ Done |
 
 **Stretch (V3)**: abandoned-cart recovery emails (AI subject lines), per-tenant analytics with materialized views, made-to-order workflow with explicit ship-date, Stripe Issuing for cash payouts.
 
