@@ -39,12 +39,16 @@ cd apps/api
 uv venv && uv sync
 uv run alembic upgrade head
 
-# 3. Run the API
-just api-dev   # uvicorn atelier.main:app --reload
+# 3. Run the API + background workers
+just api-dev            # uvicorn atelier.main:app --reload
+just worker             # celery worker (email/ai/stripe queues)
+just beat               # celery beat (scheduled jobs)
 
-# 4. (later phases) Run the frontends
-cd apps/web/dashboard && pnpm install && pnpm dev
-cd apps/web/storefront && pnpm install && pnpm dev
+# 4. Run the frontends (npm workspaces from the repo root)
+npm install
+npm run dev -w @atelier/storefront   # http://<tenant>.atelier.localhost:5173
+npm run dev -w @atelier/dashboard    # http://atelier.localhost:5174
+npm run e2e                          # full-stack Playwright suite
 ```
 
 Copy [`apps/api/.env.example`](apps/api/.env.example) to `apps/api/.env` and fill in Stripe test keys, Anthropic key, Postmark token, and a 32-byte `SECRET_KEY`. **Never commit live Stripe keys** — the pre-commit hook blocks `sk_live_*`.
@@ -498,8 +502,10 @@ Decisions the user must make before the relevant phase begins. Defaults shown in
 6. Tenant signup gating — **invite-only** (vs open).
 7. Domain — user must own a wildcard-cert-friendly domain before Phase 12.
 8. Stripe Connect mode — **Express** (vs Standard).
-9. Refund policy — partial refunds allowed in V1?
+9. Refund policy — **full refunds only in V1** (implemented; reverses the
+   Connect transfer + application fee). Partial refunds are post-V1.
 10. Tenant-level analytics — exposed to tenant only, or also to platform admin?
+    (still open — analytics is V3 stretch, not yet built.)
 
 ---
 
