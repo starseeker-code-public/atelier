@@ -14,7 +14,9 @@ from pathlib import Path
 import pytest
 
 API_DIR = Path(__file__).resolve().parents[2]
-TEST_DB = "atelier_test"
+# Override to run concurrent suites (e.g. review tooling) without clobbering
+# each other's database: ATELIER_TEST_DB=atelier_review uv run pytest
+TEST_DB = os.environ.get("ATELIER_TEST_DB", "atelier_test")
 PG_HOST = os.environ.get("TEST_PG_HOST", "localhost:5432")
 APP_URL = f"postgresql+asyncpg://atelier_app:atelier_app@{PG_HOST}/{TEST_DB}"
 ADMIN_URL = f"postgresql+asyncpg://atelier:atelier@{PG_HOST}/{TEST_DB}"
@@ -23,7 +25,11 @@ os.environ["DATABASE_URL"] = APP_URL
 os.environ["DATABASE_ADMIN_URL"] = ADMIN_URL
 os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 os.environ["ENVIRONMENT"] = "test"
-os.environ["REDIS_URL"] = "redis://localhost:6379/9"  # isolated test DB, flushed below
+# Isolated test Redis DB, flushed at session start. Override the DB index to
+# run concurrent suites: ATELIER_TEST_REDIS_DB=8 uv run pytest
+os.environ["REDIS_URL"] = (
+    f"redis://localhost:6379/{os.environ.get('ATELIER_TEST_REDIS_DB', '9')}"
+)
 # Every HTTP test shares one client IP; keep signup buckets out of the way.
 # Rate-limit tests tighten these via monkeypatch.
 os.environ["SIGNUP_RATE_CAPACITY"] = "10000"
@@ -69,6 +75,44 @@ def _clear_email_outbox() -> None:
     from atelier.email.backend import ConsoleEmailBackend
 
     ConsoleEmailBackend.outbox.clear()
+
+
+@pytest.fixture
+def fake_payments(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    """Replace the Stripe payment seams; count calls."""
+    import uuid as _uuid
+
+    from atelier.stripe import service as stripe_service
+    from atelier.stripe.service import PaymentIntentRef
+
+    calls = {"create_pi": 0, "cancel_pi": 0, "refund": 0}
+
+    def fake_create_pi(
+        *,
+        amount_minor: int,
+        currency: str,
+        application_fee_minor: int,
+        destination_account_id: str,
+        order_id: str,
+        tenant_id: str,
+    ) -> PaymentIntentRef:
+        calls["create_pi"] += 1
+        return PaymentIntentRef(
+            payment_intent_id=f"pi_{order_id.replace('-', '')[:20]}",
+            client_secret=f"cs_test_{_uuid.uuid4().hex}",
+        )
+
+    def fake_cancel_pi(payment_intent_id: str) -> None:
+        calls["cancel_pi"] += 1
+
+    def fake_refund(*, payment_intent_id: str, order_id: str) -> str:
+        calls["refund"] += 1
+        return f"re_{_uuid.uuid4().hex[:16]}"
+
+    monkeypatch.setattr(stripe_service, "_create_payment_intent_sync", fake_create_pi)
+    monkeypatch.setattr(stripe_service, "_cancel_payment_intent_sync", fake_cancel_pi)
+    monkeypatch.setattr(stripe_service, "_create_refund_sync", fake_refund)
+    return calls
 
 
 @pytest.fixture(autouse=True)

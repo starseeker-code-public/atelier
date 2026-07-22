@@ -4,6 +4,7 @@ from sqlalchemy import text
 from .auth.router import router as auth_router
 from .db import engine
 from .orders.router import router as orders_router
+from .products.dashboard_router import router as dashboard_catalog_router
 from .products.router import router as products_router
 from .stripe.router import router as stripe_router
 from .tenants.middleware import tenant_middleware
@@ -16,6 +17,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(tenants_router)
     app.include_router(products_router)
+    app.include_router(dashboard_catalog_router)
     app.include_router(orders_router)
     app.include_router(stripe_router)
 

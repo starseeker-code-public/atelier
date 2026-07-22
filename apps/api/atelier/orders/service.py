@@ -47,9 +47,7 @@ def _application_fee_minor(total_minor: int) -> int:
     return int(Decimal(total_minor) * pct)
 
 
-async def _load_owned_order(
-    session: AsyncSession, *, order_id: UUID, customer: User
-) -> Order:
+async def _load_owned_order(session: AsyncSession, *, order_id: UUID, customer: User) -> Order:
     order = (
         await session.scalars(
             select(Order).where(Order.id == order_id).options(selectinload(Order.items))
@@ -118,9 +116,7 @@ async def add_item(
 
 
 async def remove_item(session: AsyncSession, *, customer: User, item_id: UUID) -> Order:
-    item = (
-        await session.scalars(select(OrderItem).where(OrderItem.id == item_id))
-    ).first()
+    item = (await session.scalars(select(OrderItem).where(OrderItem.id == item_id))).first()
     if item is None:
         raise HTTPException(status_code=404, detail="item_not_found")
     order = await _load_owned_order(session, order_id=item.order_id, customer=customer)
@@ -146,9 +142,7 @@ async def checkout(
         raise HTTPException(status_code=422, detail="cart_empty")
 
     account = (
-        await session.scalars(
-            select(StripeAccount).where(StripeAccount.tenant_id == tenant.id)
-        )
+        await session.scalars(select(StripeAccount).where(StripeAccount.tenant_id == tenant.id))
     ).first()
     if account is None or not account.charges_enabled:
         raise HTTPException(status_code=409, detail="payments_not_enabled")
@@ -239,9 +233,7 @@ async def refund_order(session: AsyncSession, *, owner: User, order_id: UUID) ->
 # ── Webhook appliers (platform session; system actor) ────────────────────────
 
 
-async def apply_payment_intent_succeeded(
-    session: AsyncSession, *, data: dict[str, object]
-) -> bool:
+async def apply_payment_intent_succeeded(session: AsyncSession, *, data: dict[str, object]) -> bool:
     """paying → paid, exactly once. Returns False when skipped (already
     processed, unknown order, mismatched intent) — always ack to Stripe."""
     order = await _order_from_intent(session, data)
@@ -296,9 +288,7 @@ async def apply_payment_intent_failed(session: AsyncSession, *, data: dict[str, 
     return True
 
 
-async def _order_from_intent(
-    session: AsyncSession, data: dict[str, object]
-) -> Order | None:
+async def _order_from_intent(session: AsyncSession, data: dict[str, object]) -> Order | None:
     metadata = data.get("metadata")
     if not isinstance(metadata, dict):
         return None

@@ -32,9 +32,7 @@ async def reserve_stock(session: AsyncSession, order: Order) -> None:
     """All-or-nothing: raising rolls back the whole checkout transaction,
     including any lines already decremented."""
     for item in order.items:
-        row = await session.execute(
-            _RESERVE, {"qty": item.quantity, "variant_id": item.variant_id}
-        )
+        row = await session.execute(_RESERVE, {"qty": item.quantity, "variant_id": item.variant_id})
         if row.first() is None:
             raise HTTPException(status_code=409, detail="out_of_stock")
 

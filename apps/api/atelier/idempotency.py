@@ -84,6 +84,4 @@ async def idempotent_operation(
     # This must be the handler's final DB interaction (see deps.get_session).
     await session.commit()
     if op.response is not None:
-        await redis.set(
-            response_key, json.dumps(op.response), ex=IDEMPOTENCY_TTL_SECONDS
-        )
+        await redis.set(response_key, json.dumps(op.response), ex=IDEMPOTENCY_TTL_SECONDS)

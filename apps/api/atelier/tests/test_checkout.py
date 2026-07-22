@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
@@ -22,8 +21,6 @@ from atelier.models import (
     Variant,
 )
 from atelier.settings import settings
-from atelier.stripe import service as stripe_service
-from atelier.stripe.service import PaymentIntentRef
 
 from .util import (
     PLATFORM_HOST,
@@ -50,38 +47,6 @@ class Shop:
     variant_id: UUID
     owner_token: str
     customer_email: str
-
-
-@pytest.fixture
-def fake_payments(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
-    calls = {"create_pi": 0, "cancel_pi": 0, "refund": 0}
-
-    def fake_create_pi(
-        *,
-        amount_minor: int,
-        currency: str,
-        application_fee_minor: int,
-        destination_account_id: str,
-        order_id: str,
-        tenant_id: str,
-    ) -> PaymentIntentRef:
-        calls["create_pi"] += 1
-        return PaymentIntentRef(
-            payment_intent_id=f"pi_{order_id.replace('-', '')[:20]}",
-            client_secret=f"cs_test_{uuid.uuid4().hex}",
-        )
-
-    def fake_cancel_pi(payment_intent_id: str) -> None:
-        calls["cancel_pi"] += 1
-
-    def fake_refund(*, payment_intent_id: str, order_id: str) -> str:
-        calls["refund"] += 1
-        return f"re_{uuid.uuid4().hex[:16]}"
-
-    monkeypatch.setattr(stripe_service, "_create_payment_intent_sync", fake_create_pi)
-    monkeypatch.setattr(stripe_service, "_cancel_payment_intent_sync", fake_cancel_pi)
-    monkeypatch.setattr(stripe_service, "_create_refund_sync", fake_refund)
-    return calls
 
 
 async def setup_shop(c: AsyncClient, *, stock: int = 3, price_minor: int = 5000) -> Shop:
@@ -403,9 +368,7 @@ async def test_refund_paid_order(fake_payments: dict[str, int]) -> None:
 
     async with PlatformSessionLocal() as s:
         kinds = (
-            await s.scalars(
-                select(Payment.kind).where(Payment.order_id == UUID(order["id"]))
-            )
+            await s.scalars(select(Payment.kind).where(Payment.order_id == UUID(order["id"])))
         ).all()
     assert sorted(k.value for k in kinds) == ["charge", "refund"]
 
