@@ -35,6 +35,13 @@
 - Security headers on every response (X-Frame-Options DENY, nosniff,
   Referrer-Policy, minimal Permissions-Policy, CSP `default-src 'none'` on the
   JSON API; SPA CSPs allow only 'self' + js.stripe.com, set at the edge).
+- **Documented CSP deviations from the brief's "no unsafe-inline"**:
+  `style-src 'unsafe-inline'` (SPA inline style attributes; script-src stays
+  strict, which is what matters) and `img-src https:` (artisan product images
+  live on arbitrary hosts). Stripe telemetry (`r.stripe.com`) is deliberately
+  not allow-listed — Stripe.js tolerates it; re-check Stripe's CSP guidance
+  before go-live. Production boot fails fast on placeholder SECRET_KEY or
+  STRIPE_FAKE.
 - Cookies: httpOnly (except the deliberate CSRF mirror), SameSite=Lax,
   Secure outside dev/test. FastAPI docs/openapi remain enabled — accepted
   for V1 (no secrets in the schema); revisit for production exposure.

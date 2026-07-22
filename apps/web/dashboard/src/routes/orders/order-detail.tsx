@@ -122,7 +122,7 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
     mutationFn: () =>
       api<OrderOut>(`/orders/${orderId}/refund`, {
         method: "POST",
-        headers: { "Idempotency-Key": crypto.randomUUID() },
+        headers: { "Idempotency-Key": `refund:${orderId}` }, // stable across retries
       }),
     onSuccess: async () => {
       setConfirmingRefund(false);

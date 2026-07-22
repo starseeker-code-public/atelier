@@ -28,7 +28,9 @@ export function OrderPage() {
 
   const cancel = useMutation({
     mutationFn: () =>
-      api.post<OrderOut>(`/orders/${orderId}/cancel`, undefined, { idempotent: true }),
+      api.post<OrderOut>(`/orders/${orderId}/cancel`, undefined, {
+        idempotencyKey: `cancel:${orderId}`,
+      }),
     onSuccess: (updated) => {
       queryClient.setQueryData(["order", orderId], updated);
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
@@ -61,7 +63,7 @@ export function OrderPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           <OrderSummary order={data} />
-          {data.state === "pending" && (
+          {(data.state === "pending" || data.state === "paying") && (
             <Button
               variant="destructive"
               size="sm"

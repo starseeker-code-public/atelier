@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from ..auth.deps import CurrentCustomer, CurrentOwner, OwnerSessionDep
@@ -150,9 +150,15 @@ async def checkout(
 
 @router.get("/orders")
 async def list_my_orders(
-    tenant: CurrentTenant, customer: CurrentCustomer, session: SessionDep
+    tenant: CurrentTenant,
+    customer: CurrentCustomer,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
 ) -> list[OrderOut]:
-    orders = await service.list_customer_orders(session, customer=customer)
+    orders = await service.list_customer_orders(
+        session, customer=customer, limit=limit, offset=offset
+    )
     return [order_out(o) for o in orders]
 
 
@@ -172,8 +178,10 @@ async def list_tenant_orders(
     owner: CurrentOwner,
     session: OwnerSessionDep,
     state: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
 ) -> list[OrderOut]:
-    orders = await service.list_tenant_orders(session, state=state)
+    orders = await service.list_tenant_orders(session, state=state, limit=limit, offset=offset)
     return [order_out(o) for o in orders]
 
 

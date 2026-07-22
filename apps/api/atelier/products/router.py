@@ -43,9 +43,9 @@ async def list_published_products(
     # tenant. Search is the tsvector fallback (brief §15.1); Elasticsearch is
     # the V3 stretch indexer.
     query = select(Product).where(Product.status == ProductStatus.PUBLISHED)
-    if q:
+    if q and q.strip():
         document = func.to_tsvector("english", Product.title + " " + Product.description)
-        query = query.where(document.op("@@")(func.websearch_to_tsquery("english", q)))
+        query = query.where(document.op("@@")(func.websearch_to_tsquery("english", q.strip())))
     result = await session.scalars(query.order_by(Product.title))
     return [
         ProductPublic(

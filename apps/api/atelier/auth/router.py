@@ -148,6 +148,14 @@ async def owner_refresh(request: Request, session: PlatformSessionDep) -> Access
     return AccessTokenOut(access_token=access, expires_in=settings.access_token_ttl_seconds)
 
 
+@router.post("/owner/logout", status_code=204)
+async def owner_logout(response: Response) -> None:
+    """Clears the refresh cookie so a shared browser cannot silently
+    re-authenticate. (Refresh JWTs are stateless — the cookie is the only
+    copy a browser holds; access tokens die within 15 minutes.)"""
+    response.delete_cookie(REFRESH_COOKIE, path="/")
+
+
 class OwnerMeOut(BaseModel):
     user_id: UUID
     email: str

@@ -21,8 +21,19 @@ from .tenants.middleware import tenant_middleware
 from .tenants.router import router as tenants_router
 
 
+def _validate_production_config() -> None:
+    """Fail at BOOT, not on the first request, when production is misconfigured."""
+    if settings.environment != "production":
+        return
+    if settings.secret_key in ("", "change-me-in-production"):
+        raise RuntimeError("SECRET_KEY must be set to a real secret in production")
+    if settings.stripe_fake:
+        raise RuntimeError("STRIPE_FAKE must never be enabled in production")
+
+
 def create_app() -> FastAPI:
     setup_logging()
+    _validate_production_config()
     app = FastAPI(title="Atelier API", version="0.1.0")
     # middleware runs in reverse registration order: headers wrap everything,
     # then tenant resolution, then CSRF (which needs nothing from the others)

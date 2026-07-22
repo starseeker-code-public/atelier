@@ -249,7 +249,9 @@ async def get_order(session: AsyncSession, *, customer: User, order_id: UUID) ->
     return await _load_owned_order(session, order_id=order_id, customer=customer)
 
 
-async def list_customer_orders(session: AsyncSession, *, customer: User) -> list[Order]:
+async def list_customer_orders(
+    session: AsyncSession, *, customer: User, limit: int = 50, offset: int = 0
+) -> list[Order]:
     return list(
         (
             await session.scalars(
@@ -257,19 +259,23 @@ async def list_customer_orders(session: AsyncSession, *, customer: User) -> list
                 .where(Order.customer_user_id == customer.id)
                 .options(selectinload(Order.items))
                 .order_by(Order.created_at.desc())
-                .limit(100)
+                .limit(limit)
+                .offset(offset)
             )
         ).all()
     )
 
 
-async def list_tenant_orders(session: AsyncSession, *, state: str | None = None) -> list[Order]:
+async def list_tenant_orders(
+    session: AsyncSession, *, state: str | None = None, limit: int = 100, offset: int = 0
+) -> list[Order]:
     """Dashboard list — RLS scopes to the owner's tenant."""
     query = (
         select(Order)
         .options(selectinload(Order.items))
         .order_by(Order.created_at.desc())
-        .limit(200)
+        .limit(limit)
+        .offset(offset)
     )
     if state:
         try:

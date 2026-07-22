@@ -39,11 +39,19 @@ docker exec atelier-prod-backup ls -lh /backups | tail -5
 
 ## Full disaster recovery (data volume lost)
 1. `docker compose -f infra/compose/docker-compose.prod.yml up -d postgres`
-2. Recreate roles/db (fresh volume auto-creates `atelier`/`atelier` db from env).
+   (fresh volume auto-creates the `atelier` superuser + `atelier` db from env).
+2. **Recreate the application role first** — roles are cluster-level and NOT
+   in `pg_dump`; without this the restore's GRANTs error and the api cannot
+   connect (the role-creating migration will no-op because the dump carries
+   `alembic_version` at head):
+   ```bash
+   docker exec atelier-prod-postgres psql -U atelier -d atelier -c \
+     "CREATE ROLE atelier_app LOGIN PASSWORD '<ATELIER_APP_DB_PASSWORD from .env.prod>'"
+   ```
 3. `pg_restore` the newest dump into `atelier` (as above, dbname `atelier`).
-4. `docker compose ... run --rm migrate` — brings the schema to head if the
-   dump predates recent migrations (the app role + RLS live in migrations,
-   and `pg_restore` carries policies/grants from the dump).
+   RLS policies and grants ride along in the dump.
+4. `docker compose ... run --rm migrate` — only advances the schema if the
+   dump predates recent migrations.
 5. Start the rest: `docker compose ... up -d`.
 6. Reconcile with Stripe: compare recent `payments` rows against the Stripe
    dashboard for the outage window; `payment.orphaned_success` audit entries

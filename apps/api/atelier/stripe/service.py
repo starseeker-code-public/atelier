@@ -67,14 +67,15 @@ def _create_express_account_sync(*, country: str, email: str) -> str:
 
 
 def _create_account_link_sync(*, account_id: str) -> str:
+    # /stripe is the dashboard's connect-status page; it refreshes on mount
     dashboard = f"https://dashboard.{settings.base_domain}"
     if _fake_mode():
-        return f"{dashboard}/settings/payments?fake_onboarding={account_id}"
+        return f"{dashboard}/stripe?fake_onboarding={account_id}"
     link = _client().account_links.create(
         params={
             "account": account_id,
-            "refresh_url": f"{dashboard}/settings/payments?refresh=1",
-            "return_url": f"{dashboard}/settings/payments?return=1",
+            "refresh_url": f"{dashboard}/stripe?refresh=1",
+            "return_url": f"{dashboard}/stripe?return=1",
             "type": "account_onboarding",
         }
     )

@@ -23,6 +23,10 @@ export function AppLayout() {
   });
 
   const signOut = () => {
+    // Server-side first: clears the 30-day refresh cookie so a shared
+    // browser cannot silently re-authenticate. Best effort — local state
+    // clears regardless.
+    void api("/auth/owner/logout", { method: "POST" }).catch(() => undefined);
     setAccessToken(null);
     void navigate({ to: "/login" });
   };

@@ -1,6 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
-import { ApiError, api, friendlyMessage } from "../lib/api";
+import { ApiError, api, friendlyMessage, newIdempotencyKey } from "../lib/api";
 import { makeOrder, server } from "./server";
 
 describe("api client", () => {
@@ -12,7 +12,7 @@ describe("api client", () => {
     );
 
     const error: unknown = await api
-      .post("/checkout", { order_id: "x" }, { idempotent: true })
+      .post("/checkout", { order_id: "x" }, { idempotencyKey: newIdempotencyKey() })
       .catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(ApiError);
@@ -22,7 +22,7 @@ describe("api client", () => {
     expect(friendlyMessage(apiError)).toMatch(/no longer in stock/i);
   });
 
-  it("injects a UUID Idempotency-Key header on money POSTs only when asked", async () => {
+  it("sends the caller's stable Idempotency-Key on money POSTs only", async () => {
     const seen: Array<string | null> = [];
     server.use(
       http.post("/api/cart", ({ request }) => {
@@ -35,11 +35,14 @@ describe("api client", () => {
       }),
     );
 
-    await api.post("/cart", undefined, { idempotent: true });
+    const key = newIdempotencyKey();
+    await api.post("/cart", undefined, { idempotencyKey: key });
+    await api.post("/cart", undefined, { idempotencyKey: key }); // retry reuses it
     await api.post("/auth/customer/logout");
 
-    expect(seen[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f-]{27}$/i);
-    expect(seen[1]).toBeNull();
+    expect(seen[0]).toBe(key);
+    expect(seen[1]).toBe(key); // stable across retries — backend replays
+    expect(seen[2]).toBeNull();
   });
 
   it("echoes the atelier_csrf cookie as X-CSRF-Token on mutating requests", async () => {
@@ -57,7 +60,7 @@ describe("api client", () => {
       }),
     );
 
-    await api.post("/cart", undefined, { idempotent: true });
+    await api.post("/cart", undefined, { idempotencyKey: newIdempotencyKey() });
     await api.get("/orders");
 
     expect(postHeader).toBe("csrf-token-123");

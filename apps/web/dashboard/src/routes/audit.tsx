@@ -1,5 +1,5 @@
 import type { AuditEntryOut } from "@atelier/api-types";
-import { Input, Label, Spinner, TBody, TD, TH, THead, TR, Table } from "@atelier/ui";
+import { Button, Input, Label, Spinner, TBody, TD, TH, THead, TR, Table } from "@atelier/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../lib/api";
@@ -18,13 +18,15 @@ function JsonCell({ value }: { value: Record<string, unknown> | null }) {
 export function AuditPage() {
   const [action, setAction] = useState("");
   const [limit, setLimit] = useState<string>("50");
+  const [page, setPage] = useState(0);
 
   const entries = useQuery({
-    queryKey: ["audit", action, limit],
+    queryKey: ["audit", action, limit, page],
     queryFn: () => {
       const params = new URLSearchParams();
       if (action.trim()) params.set("action", action.trim());
       params.set("limit", limit);
+      params.set("offset", String(page * (Number(limit) || 50)));
       return api<AuditEntryOut[]>(`/dashboard/audit?${params.toString()}`);
     },
   });
@@ -107,6 +109,25 @@ export function AuditPage() {
           </Table>
         )
       ) : null}
+      <div className="flex items-center gap-3">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={page === 0}
+          onClick={() => setPage((current) => Math.max(0, current - 1))}
+        >
+          Newer
+        </Button>
+        <span className="text-xs text-ink/60">Page {page + 1}</span>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={(entries.data?.length ?? 0) < (Number(limit) || 50)}
+          onClick={() => setPage((current) => current + 1)}
+        >
+          Older
+        </Button>
+      </div>
     </div>
   );
 }

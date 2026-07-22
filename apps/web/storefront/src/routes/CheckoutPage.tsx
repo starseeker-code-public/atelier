@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ErrorNote, PageSpinner } from "../components/Feedback";
 import { OrderSummary } from "../components/OrderSummary";
 import { api } from "../lib/api";
-import { clearCartId, getCartId } from "../lib/cart";
+import { getCartId } from "../lib/cart";
 import { useConfig } from "../lib/hooks";
 
 export function CheckoutPage() {
@@ -26,12 +26,20 @@ export function CheckoutPage() {
     retry: false,
     staleTime: Infinity,
     queryFn: () =>
-      api.post<CheckoutOut>("/checkout", { order_id: orderId }, { idempotent: true }),
+      // Deterministic key: a refresh or remount replays the SAME checkout and
+      // gets the same client_secret back instead of a dead 409.
+      api.post<CheckoutOut>(
+        "/checkout",
+        { order_id: orderId },
+        { idempotencyKey: `checkout:${orderId}` },
+      ),
   });
 
   useEffect(() => {
     if (checkout.data) {
-      clearCartId();
+      // The cart id stays until the order leaves `pending` server-side —
+      // fetchCart clears it then. Clearing here would strand a paying order
+      // (and its reserved stock) behind a refresh with no way back.
       void queryClient.invalidateQueries({ queryKey: ["cart"] });
     }
   }, [checkout.data, queryClient]);

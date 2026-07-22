@@ -50,8 +50,16 @@ export function getCsrfToken(): string | null {
 
 interface RequestOptions {
   body?: unknown;
-  /** Inject an Idempotency-Key header (required on money-mutating POSTs). */
-  idempotent?: boolean;
+  /** Idempotency-Key for money-mutating POSTs. MUST be stable for one logical
+   * operation (created once per user action, or derived from the target id)
+   * so a retry after a lost response replays the cached result instead of
+   * re-executing — the backend dedupes on (key, body). */
+  idempotencyKey?: string;
+}
+
+/** One key per logical operation; hold onto it across retries. */
+export function newIdempotencyKey(): string {
+  return crypto.randomUUID();
 }
 
 async function parseDetail(res: Response): Promise<string> {
@@ -81,7 +89,7 @@ async function parseDetail(res: Response): Promise<string> {
 async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
-  if (options.idempotent) headers["Idempotency-Key"] = crypto.randomUUID();
+  if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
   if (method !== "GET" && method !== "HEAD") {
     const csrf = getCsrfToken();
     if (csrf) headers["X-CSRF-Token"] = csrf;
@@ -102,7 +110,7 @@ async function request<T>(method: string, path: string, options: RequestOptions 
 
 export const api = {
   get: <T>(path: string): Promise<T> => request<T>("GET", path),
-  post: <T>(path: string, body?: unknown, options?: { idempotent?: boolean }): Promise<T> =>
+  post: <T>(path: string, body?: unknown, options?: { idempotencyKey?: string }): Promise<T> =>
     request<T>("POST", path, { body, ...options }),
   delete: <T>(path: string): Promise<T> => request<T>("DELETE", path),
 };

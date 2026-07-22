@@ -25,6 +25,7 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }  # never serve a stale schema
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/healthz', timeout=5).status==200 else 1)\""]
@@ -64,8 +65,9 @@ services:
   celery-beat:
     image: atelier-api
     container_name: atelier-prod-celery-beat
-    env_file: [.env.prod]
+    # No env_file: beat only schedules — it needs the broker, nothing secret.
     environment:
+      SECRET_KEY: ${SECRET_KEY}
       RABBITMQ_URL: amqp://atelier:${ATELIER_RABBITMQ_PASSWORD}@rabbitmq:5672//
       REDIS_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
@@ -81,7 +83,11 @@ services:
       context: ../..
       dockerfile: infra/caddy/Dockerfile
     container_name: atelier-prod-edge
-    env_file: [.env.prod]
+    # Internet-facing: gets ONLY what Caddy needs, never application secrets.
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN}
     ports:
       - "80:80"
       - "443:443"
@@ -145,8 +151,10 @@ services:
     volumes:
       - ../backup/backup.sh:/usr/local/bin/atelier-backup.sh:ro
       - backups:/backups
+    # Anchored to ~03:00 UTC (not container start): sleep to the next 03:00,
+    # dump, repeat — restarts don't drift the schedule.
     entrypoint: ["/bin/sh", "-c",
-      "while true; do /usr/local/bin/atelier-backup.sh; sleep 86400; done"]
+      "while true; do now=$$(date -u +%s); wait=$$(( (10800 - now % 86400 + 86400) % 86400 )); [ $$wait -lt 60 ] && wait=86400; sleep $$wait; /usr/local/bin/atelier-backup.sh; done"]
     depends_on:
       postgres: { condition: service_healthy }
     restart: unless-stopped

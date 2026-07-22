@@ -1,6 +1,6 @@
 import type { OrderOut } from "@atelier/api-types";
 import { useQuery } from "@tanstack/react-query";
-import { ApiError, api } from "./api";
+import { ApiError, api, newIdempotencyKey } from "./api";
 
 export const CART_STORAGE_KEY = "atelier_cart_id";
 
@@ -47,7 +47,9 @@ export function useCart() {
 export async function ensureCart(): Promise<OrderOut> {
   const existing = await fetchCart();
   if (existing) return existing;
-  const order = await api.post<OrderOut>("/cart", undefined, { idempotent: true });
+  const order = await api.post<OrderOut>("/cart", undefined, {
+    idempotencyKey: newIdempotencyKey(),
+  });
   setCartId(order.id);
   return order;
 }
@@ -58,6 +60,6 @@ export async function addToCart(variantId: string, quantity: number): Promise<Or
   return api.post<OrderOut>(
     "/cart/items",
     { order_id: cart.id, variant_id: variantId, quantity },
-    { idempotent: true },
+    { idempotencyKey: newIdempotencyKey() }, // one key per click; no auto-retry
   );
 }

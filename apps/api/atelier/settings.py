@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     rabbitmq_url: str = "amqp://atelier:atelier@localhost:5673//"  # dev compose maps 5673
     celery_result_backend: str = "redis://localhost:6379/1"
     pending_order_ttl_hours: int = 24  # carts older than this are expired by cron
+    paying_order_ttl_hours: int = 24  # abandoned paying orders: PI cancel + restock
 
     # Auth
     secret_key: str = "change-me-in-production"

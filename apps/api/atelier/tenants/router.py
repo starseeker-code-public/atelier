@@ -1,7 +1,8 @@
+import re
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..audit.service import audit_row
 from ..auth.deps import CurrentOwner
@@ -53,9 +54,28 @@ class TenantSettingsOut(BaseModel):
     branding: dict[str, Any]
 
 
+BRANDING_KEYS = {"primary", "primary_foreground", "accent", "surface", "ink"}
+_HEX_COLOR = r"^#[0-9a-fA-F]{3,8}$"
+
+
 class TenantSettingsIn(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    # Server-side mirror of the dashboard's constraints: 5 known token keys,
+    # hex colors only — these values land in storefront CSS variables.
     branding: dict[str, str] | None = None
+
+    @field_validator("branding")
+    @classmethod
+    def _validate_branding(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        if value is None:
+            return None
+        unknown = set(value) - BRANDING_KEYS
+        if unknown:
+            raise ValueError(f"unknown branding keys: {sorted(unknown)}")
+        for key, color in value.items():
+            if not re.fullmatch(_HEX_COLOR, color):
+                raise ValueError(f"branding.{key} must be a hex color")
+        return value
 
 
 async def _load_own_tenant(session: PlatformSessionDep, owner: CurrentOwner) -> Tenant:
