@@ -55,6 +55,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/owner/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Owner Logout
+         * @description Clears the refresh cookie so a shared browser cannot silently
+         *     re-authenticate. (Refresh JWTs are stateless — the cookie is the only
+         *     copy a browser holds; access tokens die within 15 minutes.)
+         */
+        post: operations["owner_logout_auth_owner_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/owner/me": {
         parameters: {
             query?: never;
@@ -673,7 +695,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Healthz */
+        /**
+         * Healthz
+         * @description Comprehensive dependency report (brief §17 DoD). Infrastructure is
+         *     probed live; external providers report configuration presence only —
+         *     a health probe must never spend money or burn rate limits.
+         */
         get: operations["healthz_healthz_get"];
         put?: never;
         post?: never;
@@ -1258,6 +1285,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AccessTokenOut"];
                 };
+            };
+        };
+    };
+    owner_logout_auth_owner_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -1898,6 +1943,7 @@ export interface operations {
                 created_after?: string | null;
                 created_before?: string | null;
                 limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -2062,7 +2108,10 @@ export interface operations {
     };
     list_my_orders_orders_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2076,6 +2125,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2115,6 +2173,8 @@ export interface operations {
         parameters: {
             query?: {
                 state?: string | null;
+                limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
