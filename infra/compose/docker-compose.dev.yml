@@ -1,6 +1,11 @@
+# Explicit project + container names: `docker ps` must say which project a
+# container belongs to at a glance (several compose projects share this host).
+name: atelier
+
 services:
   postgres:
     image: postgres:16-alpine
+    container_name: atelier-dev-postgres
     environment:
       POSTGRES_USER: atelier
       POSTGRES_PASSWORD: atelier
@@ -17,6 +22,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    container_name: atelier-dev-redis
     ports:
       - "6379:6379"
     healthcheck:
@@ -27,6 +33,7 @@ services:
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
+    container_name: atelier-dev-rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: atelier
       RABBITMQ_DEFAULT_PASS: atelier
