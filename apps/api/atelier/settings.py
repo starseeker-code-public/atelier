@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     secret_key: str = "change-me-in-production"
     access_token_ttl_seconds: int = 900  # 15 min
     refresh_token_ttl_seconds: int = 2_592_000  # 30 days
+    customer_session_ttl_seconds: int = 1_209_600  # 14 days, sliding
+    email_verify_ttl_seconds: int = 86_400  # 24 h
+    password_reset_ttl_seconds: int = 1_800  # 30 min
 
     # Stripe
     stripe_secret_key: str = ""  # sk_test_... must be set in .env
@@ -29,9 +32,16 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     ai_enabled: bool = True
 
-    # Postmark
+    # Email
+    email_backend: str = "console"  # console | postmark (postmark lands in Phase 9)
     postmark_server_token: str = ""
     postmark_from_email: str = "hello@atelier.example"
+
+    # Rate limits (brief §8.3) — configurable so tests can tighten them
+    login_rate_capacity: int = 5
+    login_rate_period_seconds: int = 900  # 5 attempts / 15 min per (ip, email)
+    signup_rate_capacity: int = 10
+    signup_rate_period_seconds: int = 3600  # 10 / hour per ip
 
     # Platform
     base_domain: str = "atelier.localhost"

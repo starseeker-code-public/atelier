@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from sqlalchemy import text
 
+from .auth.router import router as auth_router
 from .db import engine
 from .products.router import router as products_router
 from .tenants.middleware import tenant_middleware
@@ -10,6 +11,7 @@ from .tenants.router import router as tenants_router
 def create_app() -> FastAPI:
     app = FastAPI(title="Atelier API", version="0.1.0")
     app.middleware("http")(tenant_middleware)
+    app.include_router(auth_router)
     app.include_router(tenants_router)
     app.include_router(products_router)
 

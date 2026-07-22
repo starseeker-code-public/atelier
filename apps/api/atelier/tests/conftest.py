@@ -23,6 +23,10 @@ os.environ["DATABASE_URL"] = APP_URL
 os.environ["DATABASE_ADMIN_URL"] = ADMIN_URL
 os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 os.environ["ENVIRONMENT"] = "test"
+os.environ["REDIS_URL"] = "redis://localhost:6379/9"  # isolated test DB, flushed below
+# Every HTTP test shares one client IP; keep signup buckets out of the way.
+# Rate-limit tests tighten these via monkeypatch.
+os.environ["SIGNUP_RATE_CAPACITY"] = "10000"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -49,3 +53,17 @@ def _database() -> None:
     )
     if result.returncode != 0:
         raise RuntimeError(f"alembic upgrade failed:\n{result.stdout}\n{result.stderr}")
+
+
+@pytest.fixture(scope="session", autouse=True)
+async def _flush_test_redis(_database: None) -> None:
+    from atelier.redis import redis
+
+    await redis.flushdb()
+
+
+@pytest.fixture(autouse=True)
+def _clear_email_outbox() -> None:
+    from atelier.email.backend import ConsoleEmailBackend
+
+    ConsoleEmailBackend.outbox.clear()
