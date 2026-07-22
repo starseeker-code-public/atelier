@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import select
 
 from atelier.ai import service as ai_service
@@ -15,7 +15,7 @@ from atelier.models import AICall
 from atelier.settings import settings
 
 from .test_catalog import create_product_with_variant
-from .util import PLATFORM_HOST, signup_owner_and_login, unique_slug
+from .util import PLATFORM_HOST, make_client, signup_owner_and_login, unique_slug
 
 VALID_COPY = {
     "marketing_variants": ["a" * 60, "b" * 60, "c" * 60],
@@ -25,7 +25,7 @@ VALID_COPY = {
 
 
 def client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return make_client(app)
 
 
 @pytest.fixture

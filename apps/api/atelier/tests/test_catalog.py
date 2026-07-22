@@ -5,16 +5,16 @@ import asyncio
 import uuid
 from typing import Any
 
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 
 from atelier.main import app
 
 from .test_checkout import setup_shop, stock_of
-from .util import PLATFORM_HOST, signup_owner_and_login, unique_slug
+from .util import PLATFORM_HOST, make_client, signup_owner_and_login, unique_slug
 
 
 def client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return make_client(app)
 
 
 def idem() -> dict[str, str]:

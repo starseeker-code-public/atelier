@@ -10,7 +10,7 @@ from ..settings import settings
 from . import ratelimit, service
 from .deps import CurrentCustomer, CurrentOwner
 from .security import TokenError, decode_jwt, mint_jwt
-from .sessions import SESSION_COOKIE, create_session, destroy_session
+from .sessions import CSRF_COOKIE, SESSION_COOKIE, create_session, destroy_session
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -44,12 +44,22 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
     )
 
 
-def _set_session_cookie(response: Response, token: str) -> None:
+def _set_session_cookie(response: Response, token: str, csrf: str) -> None:
     response.set_cookie(
         SESSION_COOKIE,
         token,
         max_age=settings.customer_session_ttl_seconds,
         httponly=True,
+        secure=_secure_cookies(),
+        samesite="lax",
+    )
+    # double-submit CSRF cookie: JS-readable on purpose (the SPA echoes it
+    # in X-CSRF-Token); its value is bound to the session server-side
+    response.set_cookie(
+        CSRF_COOKIE,
+        csrf,
+        max_age=settings.customer_session_ttl_seconds,
+        httponly=False,
         secure=_secure_cookies(),
         samesite="lax",
     )
@@ -184,8 +194,8 @@ async def customer_register(
     user = await service.register_customer(
         session, tenant=tenant, email=body.email, password=body.password
     )
-    token = await create_session(tenant_id=tenant.id, user_id=user.id)
-    _set_session_cookie(response, token)
+    token, csrf = await create_session(tenant_id=tenant.id, user_id=user.id)
+    _set_session_cookie(response, token, csrf)
     return CustomerMeOut(email=user.email, email_verified=False)
 
 
@@ -203,8 +213,8 @@ async def customer_login(
         period_seconds=settings.login_rate_period_seconds,
     )
     user = await service.authenticate_customer(session, email=body.email, password=body.password)
-    token = await create_session(tenant_id=tenant.id, user_id=user.id)
-    _set_session_cookie(response, token)
+    token, csrf = await create_session(tenant_id=tenant.id, user_id=user.id)
+    _set_session_cookie(response, token, csrf)
     return CustomerMeOut(email=user.email, email_verified=user.email_verified_at is not None)
 
 
@@ -214,6 +224,7 @@ async def customer_logout(request: Request, response: Response) -> None:
     if token:
         await destroy_session(token)
     response.delete_cookie(SESSION_COOKIE)
+    response.delete_cookie(CSRF_COOKIE)
 
 
 @router.get("/customer/me")
@@ -231,7 +242,12 @@ class TokenIn(BaseModel):
 
 
 @router.post("/verify", status_code=204)
-async def verify_email(body: TokenIn, session: PlatformSessionDep) -> None:
+async def verify_email(body: TokenIn, request: Request, session: PlatformSessionDep) -> None:
+    await ratelimit.enforce(
+        f"tokens:{_client_ip(request)}",
+        capacity=settings.token_rate_capacity,
+        period_seconds=settings.token_rate_period_seconds,
+    )
     await service.verify_email(session, token=body.token)
 
 
@@ -268,5 +284,12 @@ class PasswordResetConfirmIn(BaseModel):
 
 
 @router.post("/password-reset/confirm", status_code=204)
-async def password_reset_confirm(body: PasswordResetConfirmIn, session: PlatformSessionDep) -> None:
+async def password_reset_confirm(
+    body: PasswordResetConfirmIn, request: Request, session: PlatformSessionDep
+) -> None:
+    await ratelimit.enforce(
+        f"tokens:{_client_ip(request)}",
+        capacity=settings.token_rate_capacity,
+        period_seconds=settings.token_rate_period_seconds,
+    )
     await service.confirm_password_reset(session, token=body.token, new_password=body.new_password)

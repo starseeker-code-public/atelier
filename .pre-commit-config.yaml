@@ -27,6 +27,11 @@ repos:
         exclude: ^apps/api/migrations/versions/
         language_version: python3.12
 
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.18.4
+    hooks:
+      - id: gitleaks
+
   - repo: local
     hooks:
       - id: mypy

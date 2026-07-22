@@ -6,20 +6,20 @@ import re
 import uuid
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import func, select
 
 from atelier.email.backend import ConsoleEmailBackend
 from atelier.main import app
 from atelier.settings import settings
 
-from .util import seed_tenant_graph, unique_slug
+from .util import make_client, seed_tenant_graph, unique_slug
 
 PASSWORD = "correct-horse-battery"
 
 
 def client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return make_client(app)
 
 
 def platform(c: AsyncClient) -> dict[str, str]:

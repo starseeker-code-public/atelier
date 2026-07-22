@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     login_rate_period_seconds: int = 900  # 5 attempts / 15 min per (ip, email)
     signup_rate_capacity: int = 10
     signup_rate_period_seconds: int = 3600  # 10 / hour per ip
+    token_rate_capacity: int = 30
+    token_rate_period_seconds: int = 3600  # verify + reset-confirm attempts per ip
 
     # Platform
     base_domain: str = "atelier.localhost"

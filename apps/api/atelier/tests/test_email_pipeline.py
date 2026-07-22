@@ -8,7 +8,7 @@ import uuid
 import httpx
 import pytest
 import respx
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import select, text
 
 from atelier.celery_app import celery_app
@@ -22,7 +22,7 @@ from atelier.models import Order, OrderState, Product, ProductStatus, Tenant, Va
 from atelier.settings import settings
 
 from .test_checkout import cart_with_items, deliver, pi_event, setup_shop
-from .util import PLATFORM_HOST, unique_slug
+from .util import PLATFORM_HOST, make_client, unique_slug
 
 pytestmark = pytest.mark.usefixtures("_postmark_token")
 
@@ -33,7 +33,7 @@ def _postmark_token(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return make_client(app)
 
 
 def idem() -> dict[str, str]:

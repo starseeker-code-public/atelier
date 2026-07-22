@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import select
 
 from atelier.db import PlatformSessionLocal
@@ -26,6 +26,7 @@ from atelier.settings import settings
 from .util import (
     PLATFORM_HOST,
     TEST_PASSWORD,
+    make_client,
     signup_owner_and_login,
     stripe_signature,
     unique_slug,
@@ -33,7 +34,7 @@ from .util import (
 
 
 def client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return make_client(app)
 
 
 def idem() -> dict[str, str]:

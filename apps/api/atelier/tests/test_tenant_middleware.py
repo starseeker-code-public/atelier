@@ -1,12 +1,12 @@
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 
 from atelier.main import app
 
-from .util import seed_tenant_graph, unique_slug
+from .util import make_client, seed_tenant_graph, unique_slug
 
 
 def client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return make_client(app)
 
 
 async def test_tenant_subdomain_resolves() -> None:

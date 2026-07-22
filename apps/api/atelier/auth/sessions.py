@@ -1,5 +1,6 @@
-"""Storefront customer sessions: opaque token in an httpOnly cookie,
-state in Redis with a sliding TTL. Key: sess:<token> → "<tenant_id>:<user_id>"."""
+"""Storefront customer sessions: opaque token in an httpOnly cookie, state in
+Redis with a sliding TTL. Key: sess:<token> → "<tenant_id>:<user_id>:<csrf>".
+The csrf value backs the double-submit cookie (Phase 11, brief §16)."""
 
 from uuid import UUID
 
@@ -8,23 +9,26 @@ from ..settings import settings
 from .security import random_token
 
 SESSION_COOKIE = "atelier_session"
+CSRF_COOKIE = "atelier_csrf"
 
 
 def _user_sessions_key(tenant_id: UUID, user_id: UUID) -> str:
     return f"usersess:{tenant_id}:{user_id}"
 
 
-async def create_session(*, tenant_id: UUID, user_id: UUID) -> str:
+async def create_session(*, tenant_id: UUID, user_id: UUID) -> tuple[str, str]:
+    """Returns (session_token, csrf_token)."""
     token = random_token()
+    csrf = random_token()
     ttl = settings.customer_session_ttl_seconds
     index_key = _user_sessions_key(tenant_id, user_id)
     async with redis.pipeline(transaction=True) as pipe:
-        pipe.set(f"sess:{token}", f"{tenant_id}:{user_id}", ex=ttl)
+        pipe.set(f"sess:{token}", f"{tenant_id}:{user_id}:{csrf}", ex=ttl)
         # per-user index so password reset can revoke everything (OWASP ASVS 3.3)
         pipe.sadd(index_key, token)
         pipe.expire(index_key, ttl)
         await pipe.execute()
-    return token
+    return token, csrf
 
 
 async def resolve_session(token: str, *, tenant_id: UUID) -> UUID | None:
@@ -32,7 +36,7 @@ async def resolve_session(token: str, *, tenant_id: UUID) -> UUID | None:
     raw = await redis.get(f"sess:{token}")
     if raw is None:
         return None
-    stored_tenant, _, stored_user = raw.partition(":")
+    stored_tenant, stored_user, _csrf = raw.split(":", 2)
     if stored_tenant != str(tenant_id):
         return None  # session minted on another tenant's storefront
     # Slide BOTH TTLs: if only the session slid, a >TTL-active user's token
@@ -45,11 +49,19 @@ async def resolve_session(token: str, *, tenant_id: UUID) -> UUID | None:
     return UUID(stored_user)
 
 
+async def session_csrf_token(token: str) -> str | None:
+    """The CSRF value bound to a session (double-submit check)."""
+    raw = await redis.get(f"sess:{token}")
+    if raw is None:
+        return None
+    return raw.split(":", 2)[2]
+
+
 async def destroy_session(token: str) -> None:
     raw = await redis.get(f"sess:{token}")
     await redis.delete(f"sess:{token}")
     if raw:  # drop the token from the per-user index too
-        tenant_id, _, user_id = raw.partition(":")
+        tenant_id, user_id, _csrf = raw.split(":", 2)
         await redis.srem(_user_sessions_key(UUID(tenant_id), UUID(user_id)), token)
 
 

@@ -4,7 +4,7 @@ import json
 import uuid
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import select
 
 from atelier.db import PlatformSessionLocal
@@ -14,11 +14,11 @@ from atelier.settings import settings
 from atelier.stripe import service
 from atelier.stripe.service import AccountStatus
 
-from .util import PLATFORM_HOST, signup_owner_and_login, stripe_signature, unique_slug
+from .util import PLATFORM_HOST, make_client, signup_owner_and_login, stripe_signature, unique_slug
 
 
 def client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return make_client(app)
 
 
 @pytest.fixture

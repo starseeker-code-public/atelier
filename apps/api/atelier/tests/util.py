@@ -6,9 +6,8 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-if TYPE_CHECKING:
-    from httpx import AsyncClient
-
+import httpx
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +28,28 @@ from atelier.models import (
     UserRole,
     Variant,
 )
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+
+def make_client(app: "FastAPI") -> AsyncClient:
+    """Test client that echoes the double-submit CSRF cookie on mutating
+    requests — exactly what the storefront SPA does."""
+    client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+    async def _add_csrf(request: httpx.Request) -> None:
+        if (
+            request.method in {"POST", "PUT", "PATCH", "DELETE"}
+            and "x-csrf-token" not in request.headers
+        ):
+            csrf = client.cookies.get("atelier_csrf")
+            if csrf:
+                request.headers["X-CSRF-Token"] = csrf
+
+    client.event_hooks = {"request": [_add_csrf]}
+    return client
+
 
 # Every table that carries tenant_id — must stay in sync with the RLS migration.
 TENANT_TABLES = [
