@@ -27,6 +27,8 @@ os.environ["REDIS_URL"] = "redis://localhost:6379/9"  # isolated test DB, flushe
 # Every HTTP test shares one client IP; keep signup buckets out of the way.
 # Rate-limit tests tighten these via monkeypatch.
 os.environ["SIGNUP_RATE_CAPACITY"] = "10000"
+# Webhook signature tests compute real HMACs with this secret. NOT a live secret.
+os.environ["STRIPE_WEBHOOK_SIGNING_SECRET"] = "whsec_test_secret_for_unit_tests"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -67,3 +69,15 @@ def _clear_email_outbox() -> None:
     from atelier.email.backend import ConsoleEmailBackend
 
     ConsoleEmailBackend.outbox.clear()
+
+
+@pytest.fixture(autouse=True)
+async def _reset_rate_limit_buckets() -> None:
+    """Every HTTP test shares one client IP, so token buckets leak between
+    tests (a drained signup bucket refills at capacity/period — a timing
+    race for every later signup). Fresh buckets per test keep it deterministic."""
+    from atelier.redis import redis
+
+    keys = [key async for key in redis.scan_iter("rl:*")]
+    if keys:
+        await redis.delete(*keys)

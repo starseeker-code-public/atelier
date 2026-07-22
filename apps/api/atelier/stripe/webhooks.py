@@ -1,0 +1,39 @@
+"""Stripe webhook intake (invariant #6).
+
+Three layers, in order, before any state change:
+1. signature verification with the signing secret → 400, nothing else runs
+2. event-id dedupe in Redis (SET NX, 7-day TTL) → replays ack 200, change nothing
+3. per-event state guards (e.g. order state machine, Phase 5)
+
+Handlers must stay fast (<200 ms budget): DB writes only. Heavier work moves
+to Celery in Phase 9 — the intake contract (verify + dedupe + ack) is stable.
+"""
+
+import stripe
+from fastapi import HTTPException
+
+from ..redis import redis
+from ..settings import settings
+
+EVENT_DEDUPE_TTL_SECONDS = 7 * 24 * 3600
+
+
+def verify_event(payload: bytes, signature_header: str | None) -> stripe.Event:
+    if not settings.stripe_webhook_signing_secret:
+        raise HTTPException(status_code=503, detail="stripe_not_configured")
+    if not signature_header:
+        raise HTTPException(status_code=400, detail="missing_signature")
+    try:
+        event: stripe.Event = stripe.Webhook.construct_event(  # type: ignore[no-untyped-call]
+            payload, signature_header, settings.stripe_webhook_signing_secret
+        )
+    except (stripe.SignatureVerificationError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="invalid_signature") from exc
+    return event
+
+
+async def claim_event(event_id: str) -> bool:
+    """True exactly once per event id (atomic SET NX)."""
+    return bool(
+        await redis.set(f"stripe:evt:{event_id}", "1", nx=True, ex=EVENT_DEDUPE_TTL_SECONDS)
+    )

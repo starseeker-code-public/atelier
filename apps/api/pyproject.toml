@@ -45,7 +45,6 @@ dev = [
     "factory-boy",
     "respx",
     "types-redis",
-    "types-stripe",
 ]
 
 [tool.ruff]

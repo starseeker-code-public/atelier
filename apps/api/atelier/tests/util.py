@@ -3,7 +3,11 @@
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 from uuid import UUID
+
+if TYPE_CHECKING:
+    from httpx import AsyncClient
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +59,46 @@ async def tenant_session(tenant_id: UUID | None) -> AsyncGenerator[AsyncSession,
 
 def unique_slug(prefix: str = "shop") -> str:
     return f"{prefix}{uuid.uuid4().hex[:10]}"
+
+
+TEST_PASSWORD = "correct-horse-battery"
+PLATFORM_HOST = {"host": "atelier.localhost"}
+
+
+async def signup_owner_and_login(client: "AsyncClient", slug: str) -> str:
+    """Owner signup + login via the API. Returns a bearer access token."""
+    r = await client.post(
+        "/auth/owner/signup",
+        json={
+            "email": f"owner-{slug}@example.com",
+            "password": TEST_PASSWORD,
+            "slug": slug,
+            "display_name": "Test Atelier",
+            "default_currency": "USD",
+            "country": "US",
+        },
+        headers=PLATFORM_HOST,
+    )
+    assert r.status_code == 201, r.text
+    r = await client.post(
+        "/auth/owner/login",
+        json={"email": f"owner-{slug}@example.com", "password": TEST_PASSWORD},
+        headers=PLATFORM_HOST,
+    )
+    assert r.status_code == 200, r.text
+    token: str = r.json()["access_token"]
+    return token
+
+
+def stripe_signature(payload: bytes, secret: str) -> str:
+    """A genuine Stripe-scheme signature header for `payload`."""
+    import hashlib
+    import hmac
+    import time
+
+    t = int(time.time())
+    mac = hmac.new(secret.encode(), f"{t}.{payload.decode()}".encode(), hashlib.sha256)
+    return f"t={t},v1={mac.hexdigest()}"
 
 
 async def seed_tenant_graph(slug: str) -> UUID:
