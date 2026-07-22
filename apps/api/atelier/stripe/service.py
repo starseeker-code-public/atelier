@@ -60,6 +60,51 @@ def _create_account_link_sync(*, account_id: str) -> str:
     return str(link.url)
 
 
+@dataclass(frozen=True)
+class PaymentIntentRef:
+    payment_intent_id: str
+    client_secret: str
+
+
+def _create_payment_intent_sync(
+    *,
+    amount_minor: int,
+    currency: str,
+    application_fee_minor: int,
+    destination_account_id: str,
+    order_id: str,
+    tenant_id: str,
+) -> PaymentIntentRef:
+    """Destination charge with an application fee (brief §10.3). The Stripe-side
+    idempotency key is pi:<order_id> so a re-checkout can never double-charge."""
+    intent = _client().payment_intents.create(
+        params={
+            "amount": amount_minor,
+            "currency": currency.lower(),
+            "automatic_payment_methods": {"enabled": True},
+            "application_fee_amount": application_fee_minor,
+            "transfer_data": {"destination": destination_account_id},
+            "metadata": {"order_id": order_id, "tenant_id": tenant_id},
+        },
+        options={"idempotency_key": f"pi:{order_id}"},
+    )
+    return PaymentIntentRef(
+        payment_intent_id=str(intent.id), client_secret=str(intent.client_secret)
+    )
+
+
+def _cancel_payment_intent_sync(payment_intent_id: str) -> None:
+    _client().payment_intents.cancel(payment_intent_id)
+
+
+def _create_refund_sync(*, payment_intent_id: str, order_id: str) -> str:
+    refund = _client().refunds.create(
+        params={"payment_intent": payment_intent_id},
+        options={"idempotency_key": f"refund:{order_id}"},
+    )
+    return str(refund.id)
+
+
 def _retrieve_account_sync(account_id: str) -> AccountStatus:
     account = _client().accounts.retrieve(account_id)
     return AccountStatus(

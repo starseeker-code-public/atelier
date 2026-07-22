@@ -25,16 +25,21 @@ Refunds are separate `Payment` rows, never mutations of the charge.
   `pending`; `order_items` snapshots (`title_snapshot`, `unit_price_minor`)
   freeze at add-to-cart time; audit log records before/after on any order write. (Phase 5)
 
-## 3. Inventory decrements on `paid`, not on cart
+## 3. Inventory reserves at checkout, never in the cart
 
-Only the `paying → paid` transition decrements stock, exactly once. V1 has no
-cart-time reservation (soft holds with TTL are a V2 stretch).
+Items sitting in a cart (`pending`) hold no stock. The `pending → paying`
+transition (checkout) takes the stock — atomically, BEFORE any money moves —
+so a PaymentIntent is only ever created for goods that are actually secured.
+Stock returns on cancellation (`paying → cancelled`, which is also where
+final payment failures land in V1). `paying → paid` changes nothing further.
+Soft holds with TTL on carts remain a V2 stretch.
 
 - **Enforcement**: single-statement conditional `UPDATE inventory SET
-  stock_count = stock_count - qty ... WHERE stock_count >= qty AND version =
-  :expected` with optimistic `version`; 0 rows affected → 409, never negative
-  stock (also a CHECK constraint). Decrement happens inside the webhook
-  handler's transaction, guarded by webhook dedupe (#6) and the state machine. (Phases 5–6)
+  stock_count = stock_count - qty, version = version + 1 WHERE variant_id = …
+  AND stock_count >= qty` per line item; 0 rows affected → 409 and the whole
+  checkout transaction rolls back (including sibling lines). Never negative
+  stock (also a CHECK constraint). `version` is bumped for observers; the
+  guard is the predicate itself. (Phases 5–6)
 - **Tested by**: 10 concurrent checkouts against stock of N → exactly N succeed.
 
 ## 4. Audit log is append-only

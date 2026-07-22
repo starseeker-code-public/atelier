@@ -43,8 +43,8 @@
 | `pending` | `paying` | checkout creates a PaymentIntent |
 | `pending` | `cancelled` | customer cancels, or 24 h expiry sweep (Phase 9 cron) |
 | `paying` | `paid` | `payment_intent.succeeded` webhook |
-| `paying` | `pending` | `payment_intent.payment_failed` — retryable failure |
-| `paying` | `cancelled` | payment failed terminally or customer abandoned |
+| `paying` | `pending` | allowed by the machine; unused in V1 (failures are final) |
+| `paying` | `cancelled` | `payment_intent.payment_failed`, customer cancel, or abandonment |
 | `paid` | `fulfilling` | artisan starts fulfillment in the dashboard |
 | `paid` | `refunded` | refund before fulfillment |
 | `fulfilling` | `shipped` | shipping label created + carrier accepted |
@@ -57,9 +57,11 @@
 ### Rules bound to transitions
 
 - Every state change writes an `audit_logs` row (before/after states).
-- `paying → paid` is the ONLY place inventory is decremented (invariant #3),
-  and it happens exactly once per order thanks to webhook dedupe (invariant #6)
-  plus a state guard (an order not in `paying` skips the transition).
+- `pending → paying` (checkout) is the ONLY place inventory is taken
+  (invariant #3), before the PaymentIntent is created; `paying → cancelled`
+  restocks. `paying → paid` happens exactly once per order thanks to webhook
+  dedupe (invariant #6) plus a state guard (an order not in `paying` skips
+  the transition).
 - Totals freeze at `paid` (invariant #2).
 - Refunds do not edit the original `Payment` charge row; they append a
   `Payment(kind=refund)` row and (on full refund) move the order to `refunded`.

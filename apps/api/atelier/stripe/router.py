@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from ..auth.deps import CurrentOwner
 from ..deps import PlatformSessionDep
+from ..orders import service as orders_service
 from . import service
 from .webhooks import claim_event, verify_event
 
@@ -66,9 +67,16 @@ async def webhook(
     if event.type == "account.updated":
         applied = await service.apply_account_updated(session, data=event.data.object.to_dict())
         logger.info("stripe.webhook account.updated applied=%s event=%s", applied, event.id)
-    elif event.type.startswith(("payment_intent.", "charge.")):
-        # Phase 5 wires order state transitions for these.
-        logger.info("stripe.webhook ignored (phase 5) type=%s event=%s", event.type, event.id)
+    elif event.type == "payment_intent.succeeded":
+        applied = await orders_service.apply_payment_intent_succeeded(
+            session, data=event.data.object.to_dict()
+        )
+        logger.info("stripe.webhook pi.succeeded applied=%s event=%s", applied, event.id)
+    elif event.type == "payment_intent.payment_failed":
+        applied = await orders_service.apply_payment_intent_failed(
+            session, data=event.data.object.to_dict()
+        )
+        logger.info("stripe.webhook pi.failed applied=%s event=%s", applied, event.id)
     else:
         logger.info("stripe.webhook unhandled type=%s event=%s", event.type, event.id)
 
