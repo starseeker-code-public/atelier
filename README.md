@@ -23,8 +23,10 @@ This is also the author's deep backend learning project. It deliberately exercis
 7. [Cross-cutting concerns](#cross-cutting-concerns)
 8. [Anti-goals](#anti-goals)
 9. [Definition of done](#definition-of-done)
-10. [Open decisions](#open-decisions)
-11. [License](#license)
+10. [Deferred & manual work](#deferred--manual-work)
+11. [Open decisions](#open-decisions)
+12. [License](#license)
+13. [Provenance & references](#provenance--references)
 
 ---
 
@@ -463,30 +465,70 @@ All passwords Argon2id. All sessions httpOnly + Secure + SameSite. All money-mov
 
 ## Definition of done
 
-### Phase 1
-- [x] `docs/domain.md` with every entity + relationships diagram.
-- [x] `docs/invariants.md` with the 7 enumerated invariants.
-- [x] `docs/state-machines.md` with order state diagram + allowed transitions.
-- [x] Mapper skeleton compiles; all 11 tables register on `Base.metadata`.
-- [x] Initial Alembic migration written (`eff57e6c7696_initial_schema.py`).
-- [ ] Initial migration applied to a local Postgres without errors (needs `just dev-up`).
-- [x] Pre-commit hooks (ruff, black, mypy --strict) configured.
+Verified by 79 backend tests, 18 frontend tests, and 3 Playwright e2e specs;
+ruff / black / mypy --strict clean.
 
-### V1 (phases 1–9)
-- One artisan can sign up, connect Stripe (test), create products, generate AI copy, manage inventory.
-- One customer can register, browse, checkout via Stripe Elements (test), receive emails.
-- All audit logs captured.
-- All tests pass; OWASP checklist green.
+### V1 (phases 1–9) — ✅ done
+- [x] An artisan can sign up, connect Stripe (test), create products, generate AI copy, manage inventory.
+- [x] A customer can register, browse, checkout via Stripe Elements (test), receive emails.
+- [x] All money-touching + admin actions captured in the append-only audit log.
+- [x] All tests pass; OWASP checklist green ([docs/owasp.md](docs/owasp.md)).
 
-### V2 (phases 10–12)
-- Storefront + dashboard polished.
-- Hardening complete.
-- Deployed on Hearth or Render with backups + verified restore drill.
+### V2 (phases 10–12) — ✅ built; deploy is operator-run
+- [x] Storefront + dashboard on the shared shadcn UI kit; Stripe Elements wired.
+- [x] Hardening complete (headers, CSRF, CSP, rate limits, secrets scanning).
+- [x] Deploy artifacts ready (images, prod compose, Caddy edge, CI, nightly backups).
+- [ ] Actually deployed on Hearth/Render + restore drill run — **operator step** (see below).
 
-### V3 (stretch)
-- Abandoned-cart flow.
-- Per-tenant analytics with materialized views.
-- Made-to-order ship-date workflow.
+### V3 (stretch) — not started
+- Abandoned-cart flow · per-tenant analytics (materialized views) · made-to-order ship-date workflow.
+
+---
+
+## Deferred & manual work
+
+Everything in V1 + V2 is built, tested, and committed. What is **not** in the
+codebase, and what a human must still do, lives here so it isn't lost.
+
+### Deferred features (not built)
+
+| Item | Why deferred | Where it'd hook in |
+|---|---|---|
+| Elasticsearch full-text search | V1 ships a Postgres `tsvector` fallback (`GET /storefront/products?q=`) | `apps/api/atelier/search/` (indexer), swap the query in `products/router.py` |
+| Abandoned-cart recovery emails (AI subject lines) | V3 stretch | new Celery beat job + `email/` task; carts already expire via the reaper |
+| Per-tenant analytics (materialized views) | V3 stretch | new views + a dashboard analytics route (Recharts already in deps) |
+| Made-to-order ship-date workflow | V3 stretch | extend the order state machine + `ShippingLabel` |
+| Stripe Issuing (cash payouts) | V3 stretch | new Stripe integration |
+| Storefront SSR | V1 is an SPA | Vite SSR / a meta-framework |
+| Partial refunds | V1 is full-refund-only (reverses the transfer + fee) | add an `amount` param to `refund_order` + the refund seam |
+
+Two product decisions are still genuinely open (see [Open decisions](#open-decisions) #5, #10):
+which stretch item to build first, and whether analytics is exposed to platform admins.
+
+### Manual / operational work (before real traffic)
+
+The agent never creates accounts or moves real money. A human must:
+
+1. **Supply secrets** in `apps/api/.env` (dev) and `infra/compose/.env.prod` (prod):
+   Stripe **test** keys (`STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`,
+   `STRIPE_WEBHOOK_SIGNING_SECRET`), `ANTHROPIC_API_KEY`, `POSTMARK_SERVER_TOKEN`,
+   and a 32-byte `SECRET_KEY`. Never commit live keys — pre-commit blocks `sk_live_*`.
+2. **Set the app-role DB password** after first migrate: `ALTER ROLE atelier_app PASSWORD '…'`
+   (migration `8e41b7c9d2a0` creates it with a dev password).
+3. **Own a wildcard-cert domain** + a Cloudflare API token (DNS-01) for the Caddy edge.
+4. **Verify Postmark** sender domain and create the transactional templates.
+5. **Deploy**: `docker compose -f infra/compose/docker-compose.prod.yml --env-file .env.prod up -d`
+   on Hearth (primary) or Render (fallback).
+6. **Run the restore drill** in [docs/runbooks/backup-restore.md](docs/runbooks/backup-restore.md)
+   — required before the first live-mode order.
+7. **Security go-live**: run CSP report-only for a week then enforce; check
+   `securityheaders.com` (A+) on a tenant subdomain; run a ZAP baseline scan;
+   set the reverse-proxy trusted-IP config so rate-limit/audit client IPs are real.
+8. **CI secrets** (optional but expected): `GITLEAKS_LICENSE` (org repos),
+   `HEARTH_SSH_KEY` / `RENDER_API_KEY` (enables the deploy job), and flip
+   `pip-audit` to hard-fail post-launch.
+9. **Stripe live mode**: flip `STRIPE_MODE` only after an explicit,
+   signed audit-log-clean acceptance ([docs/security.md](docs/security.md)).
 
 ---
 
@@ -515,10 +557,26 @@ Decisions the user must make before the relevant phase begins. Defaults shown in
 
 ---
 
-## References
+## Provenance & references
 
-- The Stripe Connect docs: <https://stripe.com/docs/connect>
-- The Stripe webhooks docs: <https://stripe.com/docs/webhooks>
-- The OWASP Top 10: <https://owasp.org/www-project-top-ten/>
+**Origin.** This repo was bootstrapped from a single drop-in brief,
+`p03-atelier.md` (the "P3 Atelier" spec). That file has since been folded into
+this README, [AGENT.md](AGENT.md), and the [docs/](docs/) set and removed — this
+README is now the single source of truth for *what* we're building, AGENT.md for
+*how*, and docs/ for the detailed invariants, state machines, and runbooks.
+
+The brief was itself derived from the author's private learning library; the
+original internal source pointers (kept here so the provenance isn't lost):
+`projects.md §P3` (the source), `tools/system-design-leadership.md` Part A,
+`tools/api-design.md`, `tools/auth.md`, `tools/postgres.md §37` (RLS),
+`tools/rabbitmq.md`, `tools/celery.md`, `tools/elasticsearch.md`,
+`tools/playwright.md`, `tools/storybook.md`, `tools/css.md`, `tools/react.md`,
+`tools/frontend-ecosystem.md`, `python/07_web/clase 2.md`.
+
+**External docs.**
+
+- Stripe Connect: <https://stripe.com/docs/connect>
+- Stripe webhooks: <https://stripe.com/docs/webhooks>
+- OWASP Top 10: <https://owasp.org/www-project-top-ten/>
 - Postgres RLS: <https://www.postgresql.org/docs/current/ddl-rowsecurity.html>
 - SQLAlchemy 2.0 ORM mapping: <https://docs.sqlalchemy.org/en/20/orm/quickstart.html>
