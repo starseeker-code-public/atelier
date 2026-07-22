@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 
 from ..deps import CurrentTenant, PlatformSessionDep, SessionDep
-from ..models import UserRole
+from ..models import User, UserRole
 from ..settings import settings
 from . import ratelimit, service
 from .deps import CurrentCustomer, CurrentOwner
@@ -17,6 +17,11 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 REFRESH_COOKIE = "atelier_refresh"
 
 Password = Annotated[str, Field(min_length=8, max_length=1024)]
+
+
+def _secure_cookies() -> bool:
+    # fail toward Secure: anything that isn't explicitly local dev/test gets it
+    return settings.environment not in ("development", "test")
 
 
 def _client_ip(request: Request) -> str:
@@ -31,7 +36,7 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
         token,
         max_age=settings.refresh_token_ttl_seconds,
         httponly=True,
-        secure=settings.environment == "production",
+        secure=_secure_cookies(),
         samesite="lax",
         path="/auth/owner",
     )
@@ -43,7 +48,7 @@ def _set_session_cookie(response: Response, token: str) -> None:
         token,
         max_age=settings.customer_session_ttl_seconds,
         httponly=True,
-        secure=settings.environment == "production",
+        secure=_secure_cookies(),
         samesite="lax",
     )
 
@@ -114,7 +119,7 @@ async def owner_login(
 
 
 @router.post("/owner/refresh")
-async def owner_refresh(request: Request) -> AccessTokenOut:
+async def owner_refresh(request: Request, session: PlatformSessionDep) -> AccessTokenOut:
     token = request.cookies.get(REFRESH_COOKIE)
     if not token:
         raise HTTPException(status_code=401, detail="not_authenticated")
@@ -122,9 +127,12 @@ async def owner_refresh(request: Request) -> AccessTokenOut:
         claims = decode_jwt(token, expected_type="refresh")
     except TokenError as exc:
         raise HTTPException(status_code=401, detail="invalid_token") from exc
-    access = mint_jwt(
-        user_id=UUID(claims["sub"]), tenant_id=UUID(claims["tid"]), token_type="access"
-    )
+    # Re-load the user: a deleted/demoted owner must not keep minting access
+    # tokens for the remaining life of the refresh cookie.
+    user = await session.get(User, UUID(claims["sub"]))
+    if user is None or user.role != UserRole.OWNER or str(user.tenant_id) != claims["tid"]:
+        raise HTTPException(status_code=401, detail="invalid_token")
+    access = mint_jwt(user_id=user.id, tenant_id=user.tenant_id, token_type="access")
     return AccessTokenOut(access_token=access, expires_in=settings.access_token_ttl_seconds)
 
 

@@ -7,6 +7,7 @@ import uuid
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import func, select
 
 from atelier.email.backend import ConsoleEmailBackend
 from atelier.main import app
@@ -303,9 +304,114 @@ async def test_password_never_appears_in_logs(caplog: pytest.LogCaptureFixture) 
 
     all_log_text = "\n".join(r.getMessage() for r in caplog.records)
     assert secret not in all_log_text
-    # and the verification email (which IS logged in console mode) has no password
-    assert all(secret not in m.body or "password" for m in ConsoleEmailBackend.outbox)
-    assert all(secret not in (m.subject + m.to) for m in ConsoleEmailBackend.outbox)
+    # and no email ever carries the password either
+    assert all(secret not in (m.body + m.subject + m.to) for m in ConsoleEmailBackend.outbox)
+
+
+async def test_customer_email_verification_roundtrip() -> None:
+    slug = unique_slug("ver")
+    await seed_tenant_graph(slug)
+    host = {"host": f"{slug}.atelier.localhost"}
+    email = f"verifyme-{slug}@example.com"
+    async with client() as c:
+        await c.post(
+            "/auth/customer/register", json={"email": email, "password": PASSWORD}, headers=host
+        )
+        assert (await c.get("/auth/customer/me", headers=host)).json()["email_verified"] is False
+        token = last_email_token()
+        r = await c.post("/auth/verify", json={"token": token}, headers=host)
+        assert r.status_code == 204
+        assert (await c.get("/auth/customer/me", headers=host)).json()["email_verified"] is True
+
+
+async def test_password_reset_roundtrip_owner() -> None:
+    slug = unique_slug("orst")
+    new_password = "owner-new-password-9"
+    async with client() as c:
+        await c.post("/auth/owner/signup", json=owner_payload(slug), headers=platform(c))
+        email = f"owner-{slug}@example.com"
+        r = await c.post("/auth/password-reset/request", json={"email": email}, headers=platform(c))
+        assert r.status_code == 202
+        token = last_email_token()
+        r = await c.post(
+            "/auth/password-reset/confirm",
+            json={"token": token, "new_password": new_password},
+            headers=platform(c),
+        )
+        assert r.status_code == 204
+        assert (
+            await c.post(
+                "/auth/owner/login",
+                json={"email": email, "password": PASSWORD},
+                headers=platform(c),
+            )
+        ).status_code == 401
+        assert (
+            await c.post(
+                "/auth/owner/login",
+                json={"email": email, "password": new_password},
+                headers=platform(c),
+            )
+        ).status_code == 200
+
+
+async def test_password_reset_revokes_customer_sessions() -> None:
+    slug = unique_slug("rvk")
+    await seed_tenant_graph(slug)
+    host = {"host": f"{slug}.atelier.localhost"}
+    email = f"victim-{slug}@example.com"
+
+    async with client() as attacker, client() as owner_of_account:
+        r = await attacker.post(
+            "/auth/customer/register", json={"email": email, "password": PASSWORD}, headers=host
+        )
+        assert r.status_code == 201  # "attacker" holds a live session cookie
+
+        # the legitimate account holder resets the password from another client
+        r = await owner_of_account.post(
+            "/auth/password-reset/request", json={"email": email}, headers=host
+        )
+        assert r.status_code == 202
+        token = last_email_token()
+        r = await owner_of_account.post(
+            "/auth/password-reset/confirm",
+            json={"token": token, "new_password": "totally-new-password"},
+            headers=host,
+        )
+        assert r.status_code == 204
+
+        # the hijacked session is dead
+        assert (await attacker.get("/auth/customer/me", headers=host)).status_code == 401
+
+
+async def test_owner_refresh_reloads_user_from_db() -> None:
+    from sqlalchemy import delete as sa_delete
+
+    from atelier.db import PlatformSessionLocal
+    from atelier.models import AuditLog, User
+
+    slug = unique_slug("del")
+    async with client() as c:
+        await c.post("/auth/owner/signup", json=owner_payload(slug), headers=platform(c))
+        r = await c.post(
+            "/auth/owner/login",
+            json={"email": f"owner-{slug}@example.com", "password": PASSWORD},
+            headers=platform(c),
+        )
+        assert r.status_code == 200
+        assert (await c.post("/auth/owner/refresh", headers=platform(c))).status_code == 200
+
+        # owner account disappears (e.g. offboarding in a later phase)
+        async with PlatformSessionLocal() as s, s.begin():
+            user_id = (
+                await s.scalars(
+                    select(User.id).where(func.lower(User.email) == f"owner-{slug}@example.com")
+                )
+            ).one()
+            await s.execute(sa_delete(AuditLog).where(AuditLog.actor_user_id == user_id))
+            await s.execute(sa_delete(User).where(User.id == user_id))
+
+        assert (await c.post("/auth/owner/refresh", headers=platform(c))).status_code == 401
 
 
 async def test_invalid_bearer_tokens_rejected() -> None:

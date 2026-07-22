@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
@@ -398,6 +399,90 @@ async def test_paid_order_is_immutable(fake_payments: dict[str, int]) -> None:
         item_id = order["items"][0]["id"]
         r = await c.delete(f"/cart/items/{item_id}", headers=shop.host)
         assert r.status_code == 409
+
+
+async def test_webhook_failure_releases_claim_for_retry(
+    fake_payments: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A crash mid-processing must not eat the event: the claim is released and
+    Stripe's retry (same event id) gets processed."""
+    from atelier.orders import service as orders_service_module
+
+    async with client() as c:
+        shop = await setup_shop(c)
+        order = await cart_with_items(c, shop, quantity=1)
+        await c.post("/checkout", json={"order_id": order["id"]}, headers={**shop.host, **idem()})
+        pi_id = f"pi_{order['id'].replace('-', '')[:20]}"
+        payload = pi_event(
+            "payment_intent.succeeded",
+            payment_intent_id=pi_id,
+            order_id=order["id"],
+            tenant_id=str(shop.tenant_id),
+        )
+        headers = {
+            **PLATFORM_HOST,
+            "Content-Type": "application/json",
+            "Stripe-Signature": stripe_signature(payload, settings.stripe_webhook_signing_secret),
+        }
+
+        real_applier = orders_service_module.apply_payment_intent_succeeded
+        boom = {"armed": True}
+
+        async def flaky_applier(session: object, **kwargs: object) -> object:
+            if boom["armed"]:
+                boom["armed"] = False
+                raise RuntimeError("transient db blip")
+            return await real_applier(session, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(orders_service_module, "apply_payment_intent_succeeded", flaky_applier)
+
+        # first delivery crashes (ASGITransport propagates the 500's exception)
+        with pytest.raises(RuntimeError, match="transient db blip"):
+            await c.post("/stripe/webhook", content=payload, headers=headers)
+
+        r = await c.post("/stripe/webhook", content=payload, headers=headers)
+        assert r.status_code == 200
+        assert r.json()["status"] == "processed"  # retry actually processed
+        r = await c.get(f"/orders/{order['id']}", headers=shop.host)
+        assert r.json()["state"] == "paid"
+
+
+async def test_cancel_paying_aborts_when_stripe_rejects_pi_cancel(
+    fake_payments: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If the PI can't be cancelled (payment just went through), the order must
+    stay paying and let the webhook decide — never cancel + restock anyway."""
+    import stripe as stripe_lib
+
+    from atelier.stripe import service as stripe_service_module
+
+    def rejecting_cancel(payment_intent_id: str) -> None:
+        raise stripe_lib.InvalidRequestError(  # type: ignore[no-untyped-call]
+            "PaymentIntent already succeeded", param="payment_intent"
+        )
+
+    async with client() as c:
+        shop = await setup_shop(c)
+        order = await cart_with_items(c, shop, quantity=2)
+        await c.post("/checkout", json={"order_id": order["id"]}, headers={**shop.host, **idem()})
+        monkeypatch.setattr(stripe_service_module, "_cancel_payment_intent_sync", rejecting_cancel)
+        r = await c.post(f"/orders/{order['id']}/cancel", headers={**shop.host, **idem()})
+        assert r.status_code == 409
+        assert r.json()["detail"] == "payment_in_progress"
+        r = await c.get(f"/orders/{order['id']}", headers=shop.host)
+        assert r.json()["state"] == "paying"
+        assert await stock_of(shop.variant_id) == 1  # hold NOT released
+
+
+async def test_refund_requires_idempotency_key(fake_payments: dict[str, int]) -> None:
+    async with client() as c:
+        shop = await setup_shop(c)
+        order = await cart_with_items(c, shop, quantity=1)
+        r = await c.post(
+            f"/orders/{order['id']}/refund",
+            headers={**PLATFORM_HOST, "Authorization": f"Bearer {shop.owner_token}"},
+        )
+    assert r.status_code == 422
 
 
 async def test_customers_cannot_see_each_others_orders(fake_payments: dict[str, int]) -> None:

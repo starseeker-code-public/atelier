@@ -32,8 +32,25 @@ def verify_event(payload: bytes, signature_header: str | None) -> stripe.Event:
     return event
 
 
-async def claim_event(event_id: str) -> bool:
-    """True exactly once per event id (atomic SET NX)."""
-    return bool(
-        await redis.set(f"stripe:evt:{event_id}", "1", nx=True, ex=EVENT_DEDUPE_TTL_SECONDS)
-    )
+async def claim_event(event_id: str) -> str:
+    """Atomically claim an event id. Returns:
+
+    - "claimed"    — we own it; process, then mark_event_done / release_event
+    - "done"       — fully processed earlier → ack as duplicate
+    - "processing" — another worker holds it right now → non-2xx so Stripe retries
+
+    The claim is only promoted to "done" AFTER the DB commit — a handler
+    crash releases the claim and Stripe's retry gets processed, not dropped.
+    """
+    key = f"stripe:evt:{event_id}"
+    if await redis.set(key, "processing", nx=True, ex=EVENT_DEDUPE_TTL_SECONDS):
+        return "claimed"
+    return "done" if await redis.get(key) == "done" else "processing"
+
+
+async def mark_event_done(event_id: str) -> None:
+    await redis.set(f"stripe:evt:{event_id}", "done", ex=EVENT_DEDUPE_TTL_SECONDS)
+
+
+async def release_event(event_id: str) -> None:
+    await redis.delete(f"stripe:evt:{event_id}")

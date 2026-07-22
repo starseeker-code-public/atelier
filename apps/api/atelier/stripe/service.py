@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..audit.service import audit_row
 from ..models import StripeAccount, Tenant
 from ..settings import settings
 
@@ -76,7 +77,9 @@ def _create_payment_intent_sync(
     tenant_id: str,
 ) -> PaymentIntentRef:
     """Destination charge with an application fee (brief §10.3). The Stripe-side
-    idempotency key is pi:<order_id> so a re-checkout can never double-charge."""
+    idempotency key includes the amount: identical retries reuse the same PI
+    (no double-charge), while a re-checkout after a cart edit gets a fresh PI
+    instead of Stripe's idempotency_error (the stale PI simply expires)."""
     intent = _client().payment_intents.create(
         params={
             "amount": amount_minor,
@@ -86,7 +89,7 @@ def _create_payment_intent_sync(
             "transfer_data": {"destination": destination_account_id},
             "metadata": {"order_id": order_id, "tenant_id": tenant_id},
         },
-        options={"idempotency_key": f"pi:{order_id}"},
+        options={"idempotency_key": f"pi:{order_id}:{amount_minor}"},
     )
     return PaymentIntentRef(
         payment_intent_id=str(intent.id), client_secret=str(intent.client_secret)
@@ -115,7 +118,9 @@ def _retrieve_account_sync(account_id: str) -> AccountStatus:
     )
 
 
-async def start_onboarding(session: AsyncSession, *, tenant_id: UUID, owner_email: str) -> str:
+async def start_onboarding(
+    session: AsyncSession, *, tenant_id: UUID, owner_id: UUID, owner_email: str
+) -> str:
     """Create (or reuse) the Express account and return the hosted KYC URL."""
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
@@ -134,6 +139,15 @@ async def start_onboarding(session: AsyncSession, *, tenant_id: UUID, owner_emai
             country=tenant.country,
         )
         session.add(account)
+        session.add(
+            audit_row(
+                tenant_id=tenant_id,
+                actor_user_id=owner_id,
+                action="stripe.onboarding_started",
+                target_type="stripe_account",
+                target_id=account_id,
+            )
+        )
         await session.flush()
 
     return await asyncio.to_thread(_create_account_link_sync, account_id=account.stripe_account_id)
@@ -154,8 +168,9 @@ async def refresh_account_status(session: AsyncSession, *, tenant_id: UUID) -> S
     return account
 
 
-async def apply_account_updated(session: AsyncSession, *, data: dict[str, object]) -> bool:
-    """`account.updated` webhook: refresh capability flags. True if applied."""
+async def apply_account_updated(session: AsyncSession, *, data: dict[str, object]) -> UUID | None:
+    """`account.updated` webhook: refresh capability flags.
+    Returns the tenant id when applied, None when not one of ours."""
     account_id = data.get("id")
     account = (
         await session.scalars(
@@ -163,9 +178,9 @@ async def apply_account_updated(session: AsyncSession, *, data: dict[str, object
         )
     ).first()
     if account is None:
-        return False  # not one of ours (e.g. test-mode noise) — ack anyway
+        return None  # not one of ours (e.g. test-mode noise) — ack anyway
     account.details_submitted = bool(data.get("details_submitted"))
     account.charges_enabled = bool(data.get("charges_enabled"))
     account.payouts_enabled = bool(data.get("payouts_enabled"))
     await session.flush()
-    return True
+    return account.tenant_id

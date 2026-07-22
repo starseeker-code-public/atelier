@@ -26,6 +26,7 @@ On exception the claim is released so the client can retry.
 
 import hashlib
 import json
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
@@ -77,11 +78,19 @@ async def idempotent_operation(
     op = IdempotentOperation(replayed=False, response=None)
     try:
         yield op
+        # Commit BEFORE caching: a cached response must describe durable state.
+        # This must be the handler's final DB interaction (see deps.get_session).
+        await session.commit()
     except BaseException:
-        await redis.delete(claim_key)  # release so the client can retry
+        await redis.delete(claim_key)  # nothing durable happened — free retry
         raise
-    # Commit BEFORE caching: a cached response must describe durable state.
-    # This must be the handler's final DB interaction (see deps.get_session).
-    await session.commit()
     if op.response is not None:
-        await redis.set(response_key, json.dumps(op.response), ex=IDEMPOTENCY_TTL_SECONDS)
+        try:
+            await redis.set(response_key, json.dumps(op.response), ex=IDEMPOTENCY_TTL_SECONDS)
+        except Exception:  # noqa: BLE001
+            # Committed but uncached: KEEP the claim. Replays get 409 until the
+            # TTL — annoying but safe; releasing would re-run a committed money
+            # operation on retry.
+            logging.getLogger("atelier.idempotency").exception(
+                "response caching failed; claim %s retained", claim_key
+            )

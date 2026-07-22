@@ -1,14 +1,16 @@
 import logging
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
+from ..audit.service import audit_row
 from ..auth.deps import CurrentOwner
 from ..deps import PlatformSessionDep
 from ..orders import service as orders_service
 from . import service
-from .webhooks import claim_event, verify_event
+from .webhooks import claim_event, mark_event_done, release_event, verify_event
 
 logger = logging.getLogger("atelier.stripe")
 
@@ -30,7 +32,7 @@ class AccountStatusOut(BaseModel):
 async def connect(owner: CurrentOwner, session: PlatformSessionDep) -> OnboardingLinkOut:
     """Create/reuse the Express account and hand back the hosted KYC URL."""
     url = await service.start_onboarding(
-        session, tenant_id=owner.tenant_id, owner_email=owner.email
+        session, tenant_id=owner.tenant_id, owner_id=owner.id, owner_email=owner.email
     )
     return OnboardingLinkOut(url=url)
 
@@ -61,23 +63,51 @@ async def webhook(
     payload = await request.body()
     event = verify_event(payload, stripe_signature)  # layer 1: nothing runs unverified
 
-    if not await claim_event(event.id):  # layer 2: at-most-once
+    claim = await claim_event(event.id)  # layer 2: exactly-once
+    if claim == "done":
         return WebhookAck(status="duplicate")
+    if claim == "processing":
+        # another worker is on it; non-2xx → Stripe retries later
+        raise HTTPException(status_code=409, detail="event_in_progress")
 
-    if event.type == "account.updated":
-        applied = await service.apply_account_updated(session, data=event.data.object.to_dict())
-        logger.info("stripe.webhook account.updated applied=%s event=%s", applied, event.id)
-    elif event.type == "payment_intent.succeeded":
-        applied = await orders_service.apply_payment_intent_succeeded(
-            session, data=event.data.object.to_dict()
-        )
-        logger.info("stripe.webhook pi.succeeded applied=%s event=%s", applied, event.id)
-    elif event.type == "payment_intent.payment_failed":
-        applied = await orders_service.apply_payment_intent_failed(
-            session, data=event.data.object.to_dict()
-        )
-        logger.info("stripe.webhook pi.failed applied=%s event=%s", applied, event.id)
-    else:
-        logger.info("stripe.webhook unhandled type=%s event=%s", event.type, event.id)
+    try:
+        tenant_id: UUID | None = None
+        if event.type == "account.updated":
+            tenant_id = await service.apply_account_updated(
+                session, data=event.data.object.to_dict()
+            )
+        elif event.type == "payment_intent.succeeded":
+            tenant_id = await orders_service.apply_payment_intent_succeeded(
+                session, data=event.data.object.to_dict()
+            )
+        elif event.type == "payment_intent.payment_failed":
+            tenant_id = await orders_service.apply_payment_intent_failed(
+                session, data=event.data.object.to_dict()
+            )
+        else:
+            logger.info("stripe.webhook unhandled type=%s event=%s", event.type, event.id)
 
+        if tenant_id is not None:  # §13.2: every processed webhook is audited
+            session.add(
+                audit_row(
+                    tenant_id=tenant_id,
+                    action=f"stripe.{event.type}",
+                    target_type="stripe_event",
+                    target_id=event.id,
+                    after={"applied": True},
+                )
+            )
+        # Commit BEFORE promoting the claim: a crash anywhere above releases
+        # the event so Stripe's retry gets processed instead of dropped.
+        await session.commit()
+    except BaseException:
+        await release_event(event.id)
+        raise
+    await mark_event_done(event.id)
+    logger.info(
+        "stripe.webhook processed type=%s event=%s applied=%s",
+        event.type,
+        event.id,
+        tenant_id is not None,
+    )
     return WebhookAck(status="processed")

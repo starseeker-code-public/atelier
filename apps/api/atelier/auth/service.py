@@ -12,14 +12,17 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..audit.service import audit_row
 from ..email.backend import EmailMessage, get_email_backend
 from ..models import Tenant, User, UserRole
 from ..redis import redis
 from ..settings import settings
 from ..tenants.middleware import PLATFORM_SUBDOMAINS
 from .security import hash_password, random_token, verify_password
+from .sessions import revoke_all_sessions
 
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?$")
 RESERVED_SLUGS = PLATFORM_SUBDOMAINS | {"atelier", "admin", "app", "mail", "smtp", "status"}
@@ -82,6 +85,21 @@ async def signup_owner(
         role=UserRole.OWNER,
     )
     session.add(user)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        # concurrent signup with the same email — uq_users_owner_email
+        raise HTTPException(status_code=409, detail="email_taken") from exc
+    session.add(
+        audit_row(
+            tenant_id=tenant.id,
+            actor_user_id=user.id,
+            action="tenant.created",
+            target_type="tenant",
+            target_id=str(tenant.id),
+            after={"slug": tenant.slug, "country": tenant.country},
+        )
+    )
     await session.flush()
     await _send_verification_email(user.id, email)
     return tenant, user
@@ -185,4 +203,18 @@ async def confirm_password_reset(session: AsyncSession, *, token: str, new_passw
     if user is None:
         raise HTTPException(status_code=400, detail="invalid_token")
     user.password_hash = hash_password(new_password)
+    session.add(
+        audit_row(
+            tenant_id=user.tenant_id,
+            actor_user_id=user.id,
+            action="user.password_reset",
+            target_type="user",
+            target_id=str(user.id),
+        )
+    )
     await session.flush()
+    # A password reset must invalidate every other live session (ASVS 3.3).
+    # Customer sessions are server-side and revocable; owner access JWTs are
+    # stateless but expire in 15 min, and the refresh path re-loads the user.
+    if user.role == UserRole.CUSTOMER:
+        await revoke_all_sessions(tenant_id=user.tenant_id, user_id=user.id)
