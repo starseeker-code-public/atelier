@@ -13,8 +13,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
+from ..audit.service import audit_row
 from ..auth.deps import CurrentOwner, OwnerSessionDep
-from ..models import AuditLog, Inventory, Product, ProductStatus, Tenant, Variant
+from ..models import Inventory, Product, ProductStatus, Tenant, Variant
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard-catalog"])
 
@@ -119,6 +120,17 @@ async def create_product(
         await session.flush()
     except IntegrityError as exc:
         raise HTTPException(status_code=409, detail="slug_taken") from exc
+    session.add(
+        audit_row(
+            tenant_id=owner.tenant_id,
+            actor_user_id=owner.id,
+            action="product.created",
+            target_type="product",
+            target_id=str(product.id),
+            after={"title": product.title, "slug": product.slug},
+        )
+    )
+    await session.flush()
     await session.refresh(product, ["variants"])
     return _product_out(product)
 
@@ -135,8 +147,21 @@ async def update_product(
     product_id: UUID, body: ProductUpdateIn, owner: CurrentOwner, session: OwnerSessionDep
 ) -> ProductOut:
     product = await _load_product(session, product_id)
-    for field, value in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    before = {field: getattr(product, field) for field in changes}
+    for field, value in changes.items():
         setattr(product, field, value)
+    session.add(
+        audit_row(
+            tenant_id=owner.tenant_id,
+            actor_user_id=owner.id,
+            action="product.updated",
+            target_type="product",
+            target_id=str(product.id),
+            before={k: v.value if isinstance(v, ProductStatus) else v for k, v in before.items()},
+            after={k: v.value if isinstance(v, ProductStatus) else v for k, v in changes.items()},
+        )
+    )
     await session.flush()
     return _product_out(product)
 
@@ -177,6 +202,16 @@ async def create_variant(
         raise HTTPException(status_code=409, detail="sku_taken") from exc
     inventory = Inventory(variant_id=variant.id, tenant_id=owner.tenant_id, stock_count=0)
     session.add(inventory)
+    session.add(
+        audit_row(
+            tenant_id=owner.tenant_id,
+            actor_user_id=owner.id,
+            action="variant.created",
+            target_type="variant",
+            target_id=str(variant.id),
+            after={"sku": variant.sku, "price_minor": variant.price_minor},
+        )
+    )
     await session.flush()
     await session.refresh(variant, ["inventory"])
     return _variant_out(variant)
@@ -193,8 +228,21 @@ async def update_variant(
     ).first()
     if variant is None:
         raise HTTPException(status_code=404, detail="variant_not_found")
-    for field, value in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    before = {field: getattr(variant, field) for field in changes}
+    for field, value in changes.items():
         setattr(variant, field, value)
+    session.add(
+        audit_row(
+            tenant_id=owner.tenant_id,
+            actor_user_id=owner.id,
+            action="variant.updated",
+            target_type="variant",
+            target_id=str(variant.id),
+            before=before,
+            after=changes,
+        )
+    )
     await session.flush()
     return _variant_out(variant)
 
@@ -218,7 +266,7 @@ async def set_stock(
     variant.inventory.stock_count = body.stock_count
     variant.inventory.version += 1
     session.add(
-        AuditLog(
+        audit_row(
             tenant_id=owner.tenant_id,
             actor_user_id=owner.id,
             action="inventory.set_stock",

@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 
 from .ai.router import router as ai_router
+from .audit.router import router as audit_router
 from .auth.router import router as auth_router
 from .db import engine
 from .orders.router import router as orders_router
@@ -20,6 +21,7 @@ def create_app() -> FastAPI:
     app.include_router(products_router)
     app.include_router(dashboard_catalog_router)
     app.include_router(ai_router)
+    app.include_router(audit_router)
     app.include_router(orders_router)
     app.include_router(stripe_router)
 
