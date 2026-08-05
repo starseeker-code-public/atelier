@@ -2,7 +2,7 @@
 # and reverse-proxying /api to atelier-api.
 
 # 1) build the SPAs
-FROM node:22-bookworm-slim AS webbuild
+FROM node:25-bookworm-slim AS webbuild
 WORKDIR /workspace
 COPY package.json package-lock.json ./
 COPY apps/packages/api-types/package.json apps/packages/api-types/package.json
