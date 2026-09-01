@@ -24,7 +24,7 @@ dependencies = [
     "postmarker",
     "argon2-cffi",
     "pyjwt",
-    "pydantic[email]>=2",
+    "pydantic[email]>=2.13.4",
     "pydantic-settings",
     "python-multipart",
     "structlog",
