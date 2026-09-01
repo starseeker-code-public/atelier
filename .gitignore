@@ -50,3 +50,6 @@ storybook-static/
 apps/web/*/dist/
 .env.prod
 test-results/
+
+# Detached dev-server logs (just dev / launched Vite servers)
+.dev-logs/

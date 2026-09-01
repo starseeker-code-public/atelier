@@ -11,7 +11,11 @@ services:
       POSTGRES_PASSWORD: atelier
       POSTGRES_DB: atelier
     ports:
-      - "5432:5432"
+      # Atelier uses default+4 on every service (see AGENT.md). Publishing on a
+      # service default is unsafe here: `docker start` skips a conflicting
+      # publish instead of failing, so the stack looks healthy while localhost
+      # routes at whichever sibling project owns the default port.
+      - "5436:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -24,7 +28,7 @@ services:
     image: redis:7-alpine
     container_name: atelier-dev-redis
     ports:
-      - "6379:6379"
+      - "6383:6379"   # 6379 + 4
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -38,8 +42,8 @@ services:
       RABBITMQ_DEFAULT_USER: atelier
       RABBITMQ_DEFAULT_PASS: atelier
     ports:
-      - "5673:5672"     # host 5673 to avoid clashing with a host rabbitmq-server
-      - "15673:15672"   # management UI
+      - "5676:5672"     # 5672 + 4
+      - "15676:15672"   # management UI, 15672 + 4
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s

@@ -17,9 +17,9 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "uv run uvicorn atelier.main:app --host 0.0.0.0 --port 8000",
+        "uv run uvicorn atelier.main:app --host 0.0.0.0 --port 8004",
       cwd: "../../api",
-      url: "http://localhost:8000/healthz",
+      url: "http://localhost:8004/healthz",
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
       env: {
@@ -32,14 +32,14 @@ export default defineConfig({
     {
       command: "npm run dev -w @atelier/storefront",
       cwd: "../../..",
-      url: "http://localhost:5173",
+      url: "http://localhost:5177",
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },
     {
       command: "npm run dev -w @atelier/dashboard",
       cwd: "../../..",
-      url: "http://localhost:5174",
+      url: "http://localhost:5178",
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },

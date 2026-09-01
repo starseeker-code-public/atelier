@@ -34,6 +34,8 @@ This is also the author's deep backend learning project. It deliberately exercis
 
 ```bash
 # 1. Boot infrastructure (Postgres 16, Redis 7, RabbitMQ 3.13)
+#    Atelier uses default+4 on every service, so the stack coexists with the
+#    other projects on this machine. See "Local dev ports" below.
 just dev-up
 
 # 2. Install backend deps and apply migrations
@@ -48,10 +50,37 @@ just beat               # celery beat (scheduled jobs)
 
 # 4. Run the frontends (npm workspaces from the repo root)
 npm install
-npm run dev -w @atelier/storefront   # http://<tenant>.atelier.localhost:5173
-npm run dev -w @atelier/dashboard    # http://atelier.localhost:5174
+npm run dev -w @atelier/storefront   # http://<tenant>.atelier.localhost:5177
+npm run dev -w @atelier/dashboard    # http://atelier.localhost:5178
 npm run e2e                          # full-stack Playwright suite
 ```
+
+### Local dev ports — every service is default +4
+
+The author runs several projects in parallel; Atelier uses default +4 on every
+service so it's obvious in `docker ps` which port belongs to which app.
+
+| Service        | Default | This project uses | URL                                    |
+|----------------|---------|-------------------|----------------------------------------|
+| Postgres       | 5432    | **5436**          | `postgresql://…@localhost:5436/atelier` |
+| Redis          | 6379    | **6383**          | `redis://localhost:6383/0`             |
+| RabbitMQ       | 5672    | **5676**          | `amqp://…@localhost:5676//`            |
+| RabbitMQ admin | 15672   | **15676**         | <http://localhost:15676>               |
+| API            | 8000    | **8004**          | <http://localhost:8004>                |
+| Storefront     | 5173    | **5177**          | `http://<tenant>.atelier.localhost:5177` |
+| Dashboard      | 5174    | **5178**          | <http://atelier.localhost:5178>        |
+
+Container-internal ports are untouched: the prod stack and the Caddy edge talk
+to `postgres:5432`, `redis:6379` and `atelier-prod-api:8000` over the compose
+network, where nothing can clash. CI publishes the same offsets as local so
+`TEST_PG_HOST` and friends need no per-environment overrides.
+
+Never publish on a service default. Docker Desktop does not fail loudly on a
+conflict: `docker compose up` errors only the first time, and a subsequent
+`docker start` brings the container up **with the port publish silently
+skipped**. The stack then looks healthy while `localhost` routes at whatever
+other project owns the default port — including, for Postgres, migrations
+running against the wrong database.
 
 Copy [`apps/api/.env.example`](apps/api/.env.example) to `apps/api/.env` and fill in Stripe test keys, Anthropic key, Postmark token, and a 32-byte `SECRET_KEY`. **Never commit live Stripe keys** — the pre-commit hook blocks `sk_live_*`.
 
@@ -59,7 +88,7 @@ Copy [`apps/api/.env.example`](apps/api/.env.example) to `apps/api/.env` and fil
 
 ## Status & phase plan
 
-> **V1 + V2 complete.** All 12 phases are implemented, tested (78 backend tests, 18
+> **V1 + V2 complete.** All 12 phases are implemented, tested (79 backend tests, 18
 > frontend tests, 3 Playwright e2e specs), reviewed, and committed. Remaining before
 > real traffic: supply Stripe test keys, run the deploy (Phase 12 artifacts are ready),
 > and the operational follow-ups listed in docs/owasp.md. V3 stretch items

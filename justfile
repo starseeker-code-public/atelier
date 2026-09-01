@@ -6,10 +6,10 @@ default:
 # ── Backend ───────────────────────────────────────────────────────────────────
 
 api-install:
-    cd apps/api && uv sync
+    cd apps/api && uv sync --all-extras   # dev tooling is an extra; matches CI
 
 api-dev:
-    cd apps/api && uv run uvicorn atelier.main:app --reload --host 0.0.0.0 --port 8000
+    cd apps/api && uv run uvicorn atelier.main:app --reload --host 0.0.0.0 --port 8004
 
 api-test:
     cd apps/api && uv run pytest -v

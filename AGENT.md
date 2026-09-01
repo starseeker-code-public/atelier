@@ -42,7 +42,7 @@ just dev-up                                # Postgres 16 + Redis 7 + RabbitMQ 3.
 just api-migrate                           # apply Alembic migrations
 
 # Run
-just api-dev                               # uvicorn --reload on :8000
+just api-dev                               # uvicorn --reload on :8004
 
 # Quality gates (run before every commit)
 just api-lint                              # ruff + black --check
@@ -162,6 +162,36 @@ products = await session.scalars(select(Product))
 If you find yourself wanting to filter manually, you are using the wrong DB session (probably the migrations session). Fix the session, not the query.
 
 ---
+
+## Standing rules — local dev port allocation
+
+The author runs several projects in parallel and the framework defaults collide.
+**Atelier uses default +4 on every service.** Don't reset these to the framework
+defaults, and give any newly added service a +4 port too.
+
+| Service        | Default | Atelier uses |
+|----------------|---------|--------------|
+| Postgres       | 5432    | **5436**     |
+| Redis          | 6379    | **6383**     |
+| RabbitMQ       | 5672    | **5676**     |
+| RabbitMQ admin | 15672   | **15676**    |
+| API (uvicorn)  | 8000    | **8004**     |
+| Storefront     | 5173    | **5177**     |
+| Dashboard      | 5174    | **5178**     |
+
+Everywhere these appear must agree: `infra/compose/docker-compose.dev.yml`,
+`apps/api/.env.example`, `apps/api/atelier/settings.py` defaults,
+`apps/api/alembic.ini`, `apps/api/atelier/tests/conftest.py`, `justfile`,
+both `apps/web/*/package.json` dev scripts, both `apps/web/*/vite.config.ts`
+proxy targets, `apps/web/e2e/playwright.config.ts`,
+`apps/web/e2e/tests/purchase-flow.spec.ts`, `.github/workflows/ci.yml`, and the
+README ports table.
+
+Container-internal ports stay at their defaults — the prod stack and the Caddy
+edge reach `postgres:5432`, `redis:6379` and `atelier-prod-api:8000` over the
+compose network, where nothing can clash. Never publish a dev service on its
+default port: `docker start` skips a conflicting publish instead of failing, so
+the stack reports healthy while `localhost` routes at another project's database.
 
 ## Conventions
 

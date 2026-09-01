@@ -15,13 +15,13 @@ jobs:
           POSTGRES_USER: atelier
           POSTGRES_PASSWORD: atelier
           POSTGRES_DB: atelier
-        ports: ["5432:5432"]
+        ports: ["5436:5432"]
         options: >-
           --health-cmd "pg_isready -U atelier" --health-interval 5s
           --health-timeout 3s --health-retries 10
       redis:
         image: redis:7-alpine
-        ports: ["6379:6379"]
+        ports: ["6383:6379"]
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s
           --health-timeout 3s --health-retries 10
@@ -37,7 +37,7 @@ jobs:
       - run: uv run mypy --strict atelier/
       - run: uv run alembic upgrade head
         env:
-          DATABASE_URL: postgresql+asyncpg://atelier:atelier@localhost:5432/atelier
+          DATABASE_URL: postgresql+asyncpg://atelier:atelier@localhost:5436/atelier
       # One suite run with the coverage gate (brief §19.1): >=80% on the
       # money/auth/audit packages
       - run: >
@@ -88,13 +88,13 @@ jobs:
           POSTGRES_USER: atelier
           POSTGRES_PASSWORD: atelier
           POSTGRES_DB: atelier
-        ports: ["5432:5432"]
+        ports: ["5436:5432"]
         options: >-
           --health-cmd "pg_isready -U atelier" --health-interval 5s
           --health-timeout 3s --health-retries 10
       redis:
         image: redis:7-alpine
-        ports: ["6379:6379"]
+        ports: ["6383:6379"]
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s
           --health-timeout 3s --health-retries 10
@@ -103,7 +103,7 @@ jobs:
         env:
           RABBITMQ_DEFAULT_USER: atelier
           RABBITMQ_DEFAULT_PASS: atelier
-        ports: ["5673:5672"]
+        ports: ["5676:5672"]
         options: >-
           --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 10s
           --health-timeout 5s --health-retries 10
@@ -119,7 +119,7 @@ jobs:
       - run: uv run alembic upgrade head
         working-directory: apps/api
         env:
-          DATABASE_URL: postgresql+asyncpg://atelier:atelier@localhost:5432/atelier
+          DATABASE_URL: postgresql+asyncpg://atelier:atelier@localhost:5436/atelier
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e

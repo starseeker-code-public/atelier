@@ -1,12 +1,12 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { expect, request, test, type APIRequestContext } from "@playwright/test";
 
-const API = "http://localhost:8000";
+const API = "http://localhost:8004"; // matches playwright.config webServer port
 const WEBHOOK_SECRET = "whsec_e2e_secret"; // matches playwright.config webServer env
 const RUN = Date.now().toString(36);
 const SLUG = `e2e${RUN}`;
-const STORE = `http://${SLUG}.atelier.localhost:5173`;
-const DASH = "http://atelier.localhost:5174";
+const STORE = `http://${SLUG}.atelier.localhost:5177`;
+const DASH = "http://atelier.localhost:5178";
 const OWNER_EMAIL = `owner-${SLUG}@example.com`;
 const CUSTOMER_EMAIL = `buyer-${SLUG}@example.com`;
 const PASSWORD = "e2e-password-123";

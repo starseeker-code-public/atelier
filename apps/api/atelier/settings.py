@@ -6,15 +6,15 @@ class Settings(BaseSettings):
 
     # Database — two roles (see docs/multi-tenancy.md):
     # app role is subject to RLS; admin role owns tables (migrations, platform ops).
-    database_url: str = "postgresql+asyncpg://atelier_app:atelier_app@localhost:5432/atelier"
-    database_admin_url: str = "postgresql+asyncpg://atelier:atelier@localhost:5432/atelier"
+    database_url: str = "postgresql+asyncpg://atelier_app:atelier_app@localhost:5436/atelier"
+    database_admin_url: str = "postgresql+asyncpg://atelier:atelier@localhost:5436/atelier"
 
     # Redis
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str = "redis://localhost:6383/0"  # dev compose maps 6383 (6379 + 4)
 
     # RabbitMQ
-    rabbitmq_url: str = "amqp://atelier:atelier@localhost:5673//"  # dev compose maps 5673
-    celery_result_backend: str = "redis://localhost:6379/1"
+    rabbitmq_url: str = "amqp://atelier:atelier@localhost:5676//"  # dev compose maps 5676 (5672 + 4)
+    celery_result_backend: str = "redis://localhost:6383/1"
     pending_order_ttl_hours: int = 24  # carts older than this are expired by cron
     paying_order_ttl_hours: int = 24  # abandoned paying orders: PI cancel + restock
 

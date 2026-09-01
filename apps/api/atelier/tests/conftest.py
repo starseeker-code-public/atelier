@@ -17,7 +17,7 @@ API_DIR = Path(__file__).resolve().parents[2]
 # Override to run concurrent suites (e.g. review tooling) without clobbering
 # each other's database: ATELIER_TEST_DB=atelier_review uv run pytest
 TEST_DB = os.environ.get("ATELIER_TEST_DB", "atelier_test")
-PG_HOST = os.environ.get("TEST_PG_HOST", "localhost:5432")
+PG_HOST = os.environ.get("TEST_PG_HOST", "localhost:5436")
 APP_URL = f"postgresql+asyncpg://atelier_app:atelier_app@{PG_HOST}/{TEST_DB}"
 ADMIN_URL = f"postgresql+asyncpg://atelier:atelier@{PG_HOST}/{TEST_DB}"
 
@@ -27,7 +27,7 @@ os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 os.environ["ENVIRONMENT"] = "test"
 # Isolated test Redis DB, flushed at session start. Override the DB index to
 # run concurrent suites: ATELIER_TEST_REDIS_DB=8 uv run pytest
-os.environ["REDIS_URL"] = f"redis://localhost:6379/{os.environ.get('ATELIER_TEST_REDIS_DB', '9')}"
+os.environ["REDIS_URL"] = f"redis://localhost:6383/{os.environ.get('ATELIER_TEST_REDIS_DB', '9')}"
 # Every HTTP test shares one client IP; keep signup buckets out of the way.
 # Rate-limit tests tighten these via monkeypatch.
 os.environ["SIGNUP_RATE_CAPACITY"] = "10000"
